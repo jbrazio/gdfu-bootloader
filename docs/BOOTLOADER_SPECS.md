@@ -5,18 +5,19 @@ Implementation boundary of the GFSK DFU bootloader on the target. Wire framing a
 ## Target and scope
 
 - Board: Heltec T114 (nRF52840 with SX1262), `BOARD=heltec_t114`. `GFSK_DFU_ENABLED=1` compiles GFSK/USB; unset or `GFSK_DFU_ENABLED=0` compiles stock OTAFIX BLE/USB DFU. `heltec_t114` is the only hardware-validated GFSK board. `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble` and `xiao_nrf52840_ble_sense` also define `SX1262_*` pins (from MeshCore variants) and build GFSK, but are untested on hardware. Other OTAFIX boards build stock BLE/USB only. Board notes: root README's supported-boards table. Optional `SX1262_RXEN_PIN` (high for RX, low for TX/sleep) and `SX1262_POWER_EN_PIN` (high before reset) cover non-T114 front ends; T114 defines neither.
-- Application images only. SoftDevice and bootloader updates are rejected by mode and metadata checks; a GDFU session never writes the SoftDevice, bootloader, bootloader config, MBR parameters, bootloader settings, or application-data pages.
+- Application images, or SoftDevice and/or bootloader images (never both kinds in one session). An application session never writes the SoftDevice, bootloader, bootloader config, MBR parameters, bootloader settings, or application-data pages. A SoftDevice/bootloader session stages the image in bank 0 (erasing the application) and the MBR installs it after reboot, as with stock serial DFU.
+- A received bootloader must contain the marker `GDFU-RF:b<GDFU_BOARD_ID>:p<GDFU_PROFILE>` of the running build. Only GFSK builds link the transport that carries it, so a stock BLE bootloader, another board or the other RF profile is NACKed 8 at `FINISH` and nothing is activated.
 - Single bank: the new image overwrites the running application in place. An interrupted update leaves no valid application; there is no rollback. Recovery is a fresh update from byte zero.
 
 ## Profile selection
 
-The RF profile is compile-time: `GDFU_PROFILE=1` (433.175 MHz) or `GDFU_PROFILE=2` (864.100 MHz). One profile per build; `gdfu_config.h` maps it to `GDFU_FREQUENCY_HZ` and rejects any other value at compile time. A `START` whose header profile differs from the compiled profile is refused. Radio framing for both profiles: [GDFU RF protocol](PROTOCOL_DFU_GFSK.md).
+The RF profile is compile-time: `GDFU_PROFILE=1` (433.175 MHz) `GDFU_PROFILE=2` (864.100 MHz) or `GDFU_PROFILE=3` (915.000 MHz). One profile per build; `gdfu_config.h` maps it to `GDFU_FREQUENCY_HZ` and rejects any other value at compile time. A `START` whose header profile differs from the compiled profile is refused. Radio framing for all profiles: [GDFU RF protocol](PROTOCOL_DFU_GFSK.md).
 
 ## Entry into GFSK DFU
 
 On reset the bootloader enters GFSK radio DFU when an update is requested — no valid application, DFU button, or `GPREGRET` magic `0xA8` (`DFU_MAGIC_OTA_RESET`) / `0xB1` — unless USB DFU was selected. USB DFU stays available in every GFSK build and takes precedence when chosen: double-reset, `0x4E` (serial-only), or `0x57` (UF2) select it. These magics are the recovery entry when RF operation is impossible.
 
-While advertising, the target beacons every 5 s with its stable target ID (low 32 bits of the BLE MAC, FICR `DEVICEADDR[0]`; zero remapped to `0x01020304`). The ID survives reboots. After a timeout, validation failure, or `ABORT` the target clears volatile session state and returns to advertising; on `FINISH` success it activates the image and reboots into the application.
+While advertising, the target beacons every 5 s with its stable target ID (low 32 bits of the BLE MAC, FICR `DEVICEADDR[0]`; zero remapped to `0x01020304`). The ID survives reboots. The beacon also carries the board ID set in `board.mk`. [PROTOCOL_DFU_GFSK.md](PROTOCOL_DFU_GFSK.md#board-ids) lists the IDs. After a timeout, validation failure, or `ABORT` the target clears volatile session state and returns to advertising; on `FINISH` success it activates the image and reboots into the application.
 
 If no `START` arrives within 10 minutes of entering GFSK DFU and the application is valid, the target writes `DFU_MAGIC_SKIP`, `0x6D`, to `GPREGRET` and reboots into the application. The first `START` addressed to the target disables this timeout until the next reset, since `START` erases the application slot. A target without a valid application keeps advertising.
 
@@ -28,7 +29,7 @@ The bootloader owns the SX1262 over SPI (pins in each board's `board.h`, e.g. `s
 
 Two checks bound every session:
 
-1. Transport check (`dfu_transport_radio.c`): the update mode must be application-only (`DFU_UPDATE_APP`), and the image end (`0x00026000` + declared size) must not exceed total flash read from FICR.
+1. Transport check (`dfu_transport_radio.c`): the update mode must be `0x04` (application) or a non-zero mix of `0x01` (SoftDevice) and `0x02` (bootloader). Each declared size must be non-zero exactly when its mode bit is set, the application size must be zero in SoftDevice/bootloader mode, and each size is bounded (`DFU_IMAGE_MAX_SIZE_FULL`, bootloader `DFU_BL_IMAGE_MAX_SIZE`).
 2. DFU-core check (`dfu_single_bank.c`): image sizes must be word-aligned, and the total image size must not exceed `DFU_IMAGE_MAX_SIZE_FULL = (0xF4000 − 0x26000) − 0xA000 = 0xC4000` bytes (s140 6.1.1; the start follows the installed SoftDevice) (application region minus the 40 KiB application-data reserve).
 
 Violations answer `NACK` 8 before anything is erased.
@@ -41,7 +42,8 @@ On every accepted `START`, before its ACK, the bootloader erases every 4 KiB pag
 
 - The first `DATA` frame carries the Nordic init packet. The target requires `device_type` 82 (`0x52`) and a matching SoftDevice FWID (`0xFFFE` matches any).
 - Subsequent `DATA` frames carry word-aligned image bytes, accepted only at the confirmed offset.
-- `FINISH` verifies the final Nordic CRC16 over the received image and the metadata, then activates the image in bootloader settings and reboots.
+- SoftDevice/bootloader packages carry `device_revision` 52840, the Adafruit unlock value the DFU core requires for those modes.
+- `FINISH` verifies the final Nordic CRC16 over the received image and the metadata (plus the bootloader marker when a bootloader is included), then activates the image in bootloader settings and reboots.
 
 ## Flash layout (nRF52840)
 
@@ -66,6 +68,7 @@ Session timeouts mirror the RF contract: 30-second active-session timeout (fifte
 # GFSK/USB DFU
 make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_ENABLED=1 GDFU_PROFILE=1 elf
 make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_ENABLED=1 GDFU_PROFILE=2 elf
+make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_ENABLED=1 GDFU_PROFILE=3 elf
 
 # Stock OTAFIX BLE/USB DFU (default; explicit 0 is equivalent)
 make -C bootloader -B BOARD=heltec_t114 elf

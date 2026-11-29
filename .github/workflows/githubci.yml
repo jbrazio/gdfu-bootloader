@@ -117,7 +117,7 @@ jobs:
         if [[ -n "$RELEASE_VERSION" ]]; then
           args+=("BUILD_VERSION=$RELEASE_VERSION")
         fi
-        for profile in 1 2; do
+        for profile in 1 2 3; do
           make "${args[@]}" "GDFU_PROFILE=$profile" all
           make "${args[@]}" "GDFU_PROFILE=$profile" copy-artifact
         done

@@ -11,7 +11,7 @@ class RadioSourceTests(unittest.TestCase):
         # TX writes raw frame without length prefix
         self.assertIn("for (size_t i = 0; i < len; ++i) tx_buf[2 + i] = buf[i];", source)
         self.assertIn("cmd_write(tx_buf, len + 2)", source)
-        # Both profiles use 187.2 kHz.
+        # All profiles use 187.2 kHz.
         self.assertIn("0x12,  /* rxBw = 187.2 kHz DSB", source)
 
     def test_target_applies_session_bound_tx_power_only(self) -> None:
@@ -55,18 +55,24 @@ class RadioSourceTests(unittest.TestCase):
         self.assertIn("dfu_init()", flow)
         self.assertLess(flow.index("dfu_init()"), flow.index("process_start_payload"))
 
-    def test_target_rejects_non_application_start_before_erase(self) -> None:
-        """Radio DFU is application-only; SD/bootloader modes must never enter prepare."""
+    def test_target_rejects_unsupported_start_before_erase(self) -> None:
+        """Mode and size checks run before the shared prepare/erase path."""
         source = (Path(__file__).parents[1] / "src" / "radio" / "dfu_transport_radio.c").read_text(encoding="utf-8")
         start = source.index("static uint32_t process_start_payload")
         finish = source.index("static uint32_t process_init_payload", start)
         flow = source[start:finish]
-        self.assertIn("DFU_UPDATE_APP", flow)
         self.assertIn("NRF_ERROR_NOT_SUPPORTED", flow)
-        mode_check = flow.index("dfu_update_mode")
+        self.assertIn("DFU_BL_IMAGE_MAX_SIZE", flow)
         engine = flow.rindex("dfu_start_pkt_handle")
-        self.assertLess(mode_check, engine)
-        self.assertIn("m_start_packet.dfu_update_mode", flow)
+        self.assertLess(flow.index("dfu_update_mode"), engine)
+        self.assertLess(flow.index("NRF_ERROR_DATA_SIZE"), engine)
+
+    def test_bootloader_image_must_keep_gfsk_before_activation(self) -> None:
+        """A received bootloader without this build's GFSK marker is never activated."""
+        source = (Path(__file__).parents[1] / "src" / "radio" / "dfu_transport_radio.c").read_text(encoding="utf-8")
+        self.assertIn('"GDFU-RF:b" GDFU_STR(GDFU_BOARD_ID) ":p" GDFU_STR(GDFU_PROFILE)', source)
+        flow = source[source.index("if (frame.type == GDFU_PKT_FINISH)"):]
+        self.assertLess(flow.index("bootloader_image_compatible()"), flow.index("dfu_image_activate()"))
 
     def test_gfsk_status_led_repeats_a_a_b_c_pattern(self) -> None:
         """GFSK mode signals two fast pulses, one long pulse, then 3× off."""
@@ -137,10 +143,31 @@ class RadioSourceTests(unittest.TestCase):
         self.assertIn("static void finish_ack_window", source)
         self.assertIn("gdfu_radio_recv(rx_raw, sizeof(rx_raw), &rx_len, remaining_ms)", source)
         self.assertIn("GDFU_FINISH_ACK_WINDOW_MS 12000u", (root / "src" / "radio" / "gdfu_config.h").read_text(encoding="utf-8"))
-        success = source.index("if (dfu_image_validate() == NRF_SUCCESS && dfu_image_activate() == NRF_SUCCESS)")
-        flow = source[success:source.index("else", success)]
+        success = source.index("else if (dfu_image_activate() == NRF_SUCCESS)")
+        flow = source[success:source.index("else\n", success + 4)]
         ack = flow.index("send_ack(&frame, m_session.confirmed_offset);")
         self.assertLess(ack, flow.index("finish_ack_window(&frame, m_session.confirmed_offset);"))
+
+
+    def test_gfsk_boards_have_unique_documented_board_ids(self) -> None:
+        """Beacon board IDs are wire values: unique per board and listed in the protocol doc."""
+        import re
+
+        root = Path(__file__).parents[1]
+        ids = {}
+        for mk in sorted((root / "src" / "boards").glob("*/board.mk")):
+            text = mk.read_text(encoding="utf-8")
+            m = re.search(r"-DGDFU_BOARD_ID=(\d+)", text)
+            if "GFSK_DFU_ENABLED" in text:
+                self.assertIsNotNone(m, mk.parent.name)
+            if m:
+                ids[mk.parent.name] = int(m.group(1))
+        self.assertEqual(len(set(ids.values())), len(ids))
+        doc = (root / "docs" / "PROTOCOL_DFU_GFSK.md").read_text(encoding="utf-8")
+        for board, board_id in ids.items():
+            self.assertIn(f"| {board_id} | `{board}` |", doc)
+        src = (root / "src" / "radio" / "dfu_transport_radio.c").read_text(encoding="utf-8")
+        self.assertIn("tx.payload[0] = GDFU_BOARD_ID;", src)
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ def build_board(target):
         flash_size = int(size_list[0])
         sram_size = int(size_list[1]) + int(size_list[2])
 
-    print(build_format.format(f'{board}_{433 if profile == 1 else 868}', SUCCEEDED if succeeded else FAILED, "{:.2f}s".format(build_duration), flash_size,
+    print(build_format.format(f'{board}_{(433, 868, 915)[profile - 1]}', SUCCEEDED if succeeded else FAILED, "{:.2f}s".format(build_duration), flash_size,
                               sram_size))
 
     if make_result.returncode != 0:
@@ -68,7 +68,7 @@ if __name__ == '__main__':
     success_count = 0
     total_time = time.monotonic()
 
-    targets = [(board, profile) for board in all_boards for profile in (1, 2)]
+    targets = [(board, profile) for board in all_boards for profile in (1, 2, 3)]
     with Pool(processes=os.cpu_count()) as pool:
         success_count = sum(pool.map(build_board, targets))
 

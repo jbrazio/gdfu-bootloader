@@ -14,8 +14,9 @@ The link is unauthenticated: any device in range can observe beacons and send fr
 |---:|---|---|---|
 | 1 | `GDFU_PROFILE_ID_433` | 433.175 MHz | Live-validated end to end on hardware. |
 | 2 | `GDFU_PROFILE_ID_868` | 864.100 MHz | Buildable and selectable at compile time. No end-to-end or regulatory evidence; parity with 433.175 MHz is not claimed. |
+| 3 | `GDFU_PROFILE_ID_915` | 915.000 MHz | Buildable and selectable at compile time. No end-to-end or regulatory evidence. |
 
-Both profiles use the same modulation. A target accepts `START` only on its compiled profile (header byte 6 must equal it). Regional regulatory compliance for either frequency is the deployer's responsibility; no band-specific claim is made here.
+All profiles use the same modulation. A target accepts `START` only on its compiled profile (header byte 6 must equal it). Regional regulatory compliance for any frequency is the deployer's responsibility; no band-specific claim is made here.
 
 | Parameter | Profile 1 | Profile 2 |
 |---|---|---|
@@ -73,7 +74,7 @@ ID rules:
 
 | Value | Type | Payload / behavior |
 |---:|---|---|
-| 1 | `BEACON` | Empty payload. Sent every 5 s while the target is advertising. Carries the target ID and the compiled profile in the header. |
+| 1 | `BEACON` | One-byte board ID, listed under Board IDs. Older bootloaders send an empty payload, which receivers read as board 0, unknown. Receivers ignore extra bytes. Sent every 5 s while the target is advertising. Carries the target ID and the compiled profile in the header. |
 | 2 | `START` | 16-byte packed Nordic `dfu_start_packet_t` (little-endian struct; see Application metadata). Target validates target ID, profile, mode, and sizes, then erases before acknowledging. |
 | 3 | `READY` | Reserved value. No current sender: `START` acceptance is the `ACK`. |
 | 4 | `DATA` | Image byte range at exact `offset`. Offset zero carries the init packet. The receiver writes only fresh in-order data. |
@@ -87,6 +88,21 @@ ID rules:
 | 12 | `SET_TX_POWER` | One unsigned dBm byte, 10–22 inclusive, session-bound. Proxy sends it after the `START` ACK; the target ACKs only after the SX1262 accepts the new power. Only after this ACK does the proxy report `STREAMING` on BLE. |
 
 Decoders accept all twelve values (the reference codec in `tests/protocol.py` and both C implementations), but current firmware emits only `BEACON`, `START`, `DATA`, `FINISH`, `ABORT`, `SET_TX_POWER`, `ACK`, and `NACK`.
+
+## Board IDs
+
+The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/boards/<board>/board.mk`. Never reuse an ID. New boards go at the end.
+
+| ID | Board |
+|---:|---|
+| 0 | unknown: empty payload or unset |
+| 1 | `heltec_t114` |
+| 2 | `promicro_nrf52840` |
+| 3 | `sensecap_solar_p1` |
+| 4 | `wiscore_rak3401` |
+| 5 | `wiscore_rak4631_board` |
+| 6 | `xiao_nrf52840_ble` |
+| 7 | `xiao_nrf52840_ble_sense` |
 
 ## Sessions, sequence, and offset rules
 
@@ -114,9 +130,9 @@ The RF in-flight window is one frame: the proxy sends one `DATA` frame and waits
 
 ## Application metadata and init/data mapping
 
-`START` payload: the Nordic `dfu_start_packet_t` packed little-endian, 16 bytes: `[update_mode:1][padding:3][sd_size:4 LE][bl_size:4 LE][app_size:4 LE]`. `update_mode` is `0x04` (application only); SD and bootloader sizes are zero. The proxy substitutes its own application-only probe payload when a client omits the field.
+`START` payload: the Nordic `dfu_start_packet_t` packed little-endian, 16 bytes: `[update_mode:1][padding:3][sd_size:4 LE][bl_size:4 LE][app_size:4 LE]`. `update_mode` is `0x04` (application; SD and bootloader sizes zero) or a non-zero mix of `0x01` (SoftDevice) and `0x02` (bootloader) with application size zero. Bootloaders before SoftDevice/bootloader support NACK those modes with 8 before erasing anything. The proxy substitutes its own application-only probe payload when a client omits the field.
 
-Init packet: the first `DATA` frame (offset zero) carries the Nordic init packet — device type, device revision, application version, SoftDevice FWID list, then extended data whose first two bytes are the final image CRC16 (Nordic CRC-16/CCITT-FALSE over the exact application image). Shipped packages carry a 14-byte init packet. The target requires device type 82 (`0x52`) and a matching SoftDevice FWID (`0xFFFE` matches any); the CRC16 is verified at `FINISH`.
+Init packet: the first `DATA` frame (offset zero) carries the Nordic init packet — device type, device revision, application version, SoftDevice FWID list, then extended data whose first two bytes are the final image CRC16 (Nordic CRC-16/CCITT-FALSE over the exact image). Shipped packages carry a 14-byte init packet. The target requires device type 82 (`0x52`) and a matching SoftDevice FWID (`0xFFFE` matches any); the CRC16 is verified at `FINISH`.
 
 Application data: every `DATA` after the first carries word-aligned image bytes; the final chunk is padded with `0xFF`.
 
@@ -133,7 +149,7 @@ Error codes travel in the `NACK` offset field on RF and in `STATUS.last_error` o
 | 5 | malformed frame or CRC mismatch | target: malformed `SET_TX_POWER`; proxy: oversized `START_DFU` payload |
 | 6 | sequence or offset mismatch | target: out-of-order `DATA` |
 | 7 | retry budget exhausted or timeout | contract value |
-| 8 | image metadata/board/range invalid | target: `START` payload or size checks |
+| 8 | image metadata/board/range invalid | target: `START` payload or size checks; at `FINISH`, a bootloader image without this build's GFSK marker |
 | 9 | image hash/CRC invalid | target: `FINISH` validation failure |
 | 10 | image metadata or board mismatch | contract value |
 | 11 | flash failure | target: erase/init/data flash errors |

@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. Format inspired
 ### Added
 
 - GFSK beacons now carry a one-byte board ID, such as 1 for the Heltec T114. Older proxies and apps ignore it. `docs/PROTOCOL_DFU_GFSK.md` lists the IDs.
+- New 915 MHz radio profile (`GDFU_PROFILE=3`). It uses the same GFSK settings as the 433 and 868 profiles. Only the frequency differs. Releases now ship `_915` artifacts.
 
 ## [2026.11.2] - 2026-11-28
 

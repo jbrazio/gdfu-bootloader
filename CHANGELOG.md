@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Added
 
+- GFSK DFU now flashes the SoftDevice and bootloader package, the `_s140_6.1.1.zip` release file. The target refuses any bootloader that is not a GFSK build for its own board and band, so an update can't cut it off from radio DFU. The update erases the application, and the target waits in GFSK DFU until you flash one. Older bootloaders refuse these packages and erase nothing.
 - GFSK beacons now carry a one-byte board ID, such as 1 for the Heltec T114. Older proxies and apps ignore it. `docs/PROTOCOL_DFU_GFSK.md` lists the IDs.
 
 ## [2026.11.2] - 2026-11-28

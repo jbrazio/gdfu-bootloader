@@ -29,10 +29,10 @@ The proxy queue holds 8 chunks (`MAX_QUEUE_CHUNKS`), 1,536 bytes at the 192-byte
 
 1. A target without a valid application, or entered into GFSK DFU, beacons every 5 s with its stable target ID and board ID.
 2. The proxy discovers beacons (TTL 15 s, 16 entries). The app lists targets with their board model and selects one.
-3. The proxy sends `START` with application-only metadata. The target rejects non-application modes and images larger than flash, then erases the application pages covering the declared image size before acknowledging. This erase runs on every fresh session, so a prior failed session cannot leave programmed bits behind. The proxy allows 15 s for the START ACK (erase takes about 9 s for 109 pages).
+3. The proxy sends `START` with the package's metadata: application only, or SoftDevice and/or bootloader with no application. The target rejects other modes and images larger than their region, then erases the application pages covering the declared image size before acknowledging. This erase runs on every fresh session, so a prior failed session cannot leave programmed bits behind. The proxy allows 15 s for the START ACK (erase takes about 9 s for 109 pages).
 4. The proxy sends `SET_TX_POWER`. Only after its ACK does it report `STREAMING`.
-5. First DATA at offset zero carries the Nordic init packet (device type, revision, SoftDevice list, final image CRC16). Later DATA carries application bytes.
-6. The proxy sends `FINISH` (2 s ACK window per attempt, five total transmissions). The target verifies CRC16 and metadata, ACKs `FINISH`, then boots the application.
+5. First DATA at offset zero carries the Nordic init packet (device type, revision, SoftDevice list, final image CRC16). Later DATA carries image bytes.
+6. The proxy sends `FINISH` (2 s ACK window per attempt, five total transmissions). The target verifies CRC16 and metadata, ACKs `FINISH`, then boots the application. For a SoftDevice/bootloader image it also requires the GFSK marker (below), then reboots, lets the MBR install the new SoftDevice and bootloader, and comes back beaconing with no application.
 
 Timeouts: DATA ACK 2 s; control frames 10 s; START ACK 15 s; session expiry 30 s without valid peer traffic; the proxy's `GDFU_MAX_RETRIES = 5` allows five total transmissions for retryable frames, including the initial one. Error codes and state machine: [GDFU RF protocol](PROTOCOL_DFU_GFSK.md).
 
@@ -51,7 +51,7 @@ Timeouts: DATA ACK 2 s; control frames 10 s; START ACK 15 s; session expiry 30 s
 
 Addresses are for s140 6.1.1 (T114). The application starts at the installed SoftDevice end, read at runtime (`CODE_REGION_1_START`); on s140 7.3.0 boards (XIAO, XIAO Sense, P1) it is `0x00027000`.
 
-DFU writes the application starting at that address (`0x00026000` on T114). A GDFU session never writes the SoftDevice or bootloader regions.
+DFU writes the application starting at that address (`0x00026000` on T114). An application session never writes the SoftDevice or bootloader regions. A SoftDevice/bootloader session receives into the same bank 0 and erases the application. The MBR copies the new images into place after the reboot.
 
 ## Failure and recovery
 
@@ -70,7 +70,8 @@ BLE and RF are unauthenticated. CRC32, CRC16, target IDs and session IDs provide
 
 ## Evidence and scope limits
 
-- Application images only. No SoftDevice or bootloader update.
+- SoftDevice/bootloader updates over GFSK are validated on a T114 with s140 6.1.1. The target accepts a bootloader only if it contains `GDFU-RF:b<board>:p<profile>` for the running board and RF profile. It NACKs a stock BLE build or the other band at `FINISH`, before activation. The marker checks compatibility. It is not a signature.
+- After a SoftDevice/bootloader update the target has no application and stays in GFSK DFU until one is flashed.
 - 433.175 MHz is live-validated. 864.100 MHz builds and is selectable but lacks equivalent end-to-end or regulatory evidence.
 - Not externally validated: multiple nearby targets, Android handset, RF/regulatory measurement.
 - No sender authentication, encryption or rollback protection.

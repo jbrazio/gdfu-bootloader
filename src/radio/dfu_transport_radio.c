@@ -45,6 +45,36 @@ static uint32_t get_target_id(void)
   return (mac_lo == 0u) ? 0x01020304u : mac_lo;
 }
 
+#define GDFU_STR_(x) #x
+#define GDFU_STR(x) GDFU_STR_(x)
+// Only GFSK builds link this transport, so only they carry the marker; board
+// and profile in it keep the beacon ID and RF settings across an update.
+static const char m_bl_marker[] =
+    "GDFU-RF:b" GDFU_STR(GDFU_BOARD_ID) ":p" GDFU_STR(GDFU_PROFILE);
+
+// A received bootloader must be a GFSK build for this board and RF profile,
+// or the target could never be reached over radio again.
+// ponytail: plain marker match, not a signature; add signing if the RF link
+// ever needs to resist a hostile sender.
+static bool bootloader_image_compatible(void)
+{
+  if (m_start_packet.bl_image_size == 0u)
+  {
+    return true;
+  }
+  // Single bank: the bootloader follows the SoftDevice in bank 0.
+  uint8_t const *bl = (uint8_t const *)(DFU_BANK_0_REGION_START + m_start_packet.sd_image_size);
+  size_t const len = sizeof(m_bl_marker); // NUL included: "p1" must not match "p12"
+  for (uint32_t i = 0; i + len <= m_start_packet.bl_image_size; i++)
+  {
+    if (memcmp(bl + i, m_bl_marker, len) == 0)
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
 static uint32_t process_start_payload(const uint8_t *payload, uint16_t length)
 {
   if (length != sizeof(dfu_start_packet_t))
@@ -53,16 +83,23 @@ static uint32_t process_start_payload(const uint8_t *payload, uint16_t length)
   }
   memcpy(&m_start_packet, payload, sizeof(m_start_packet));
 
-  // GDFU is deliberately application-only. Reject SD/bootloader package
-  // modes before dfu_start_pkt_handle() reaches the shared prepare/erase path.
-  if (m_start_packet.dfu_update_mode != DFU_UPDATE_APP)
+  // Application alone, or SoftDevice and/or bootloader (no app). Reject every
+  // other mode before dfu_start_pkt_handle() reaches the shared erase path.
+  uint8_t const mode = m_start_packet.dfu_update_mode;
+  bool const app_only = (mode == DFU_UPDATE_APP);
+  bool const sd_bl = (mode != 0u) && ((mode & ~(DFU_UPDATE_SD | DFU_UPDATE_BL)) == 0u);
+  if (!app_only && !sd_bl)
   {
     return NRF_ERROR_NOT_SUPPORTED;
   }
 
-  uint32_t flash_total = nrf_ficr_codepagesize_get(NRF_FICR) * nrf_ficr_codesize_get(NRF_FICR);
-  uint32_t app_end = CODE_REGION_1_START + m_start_packet.app_image_size;
-  if (app_end > flash_total)
+  // Bound each size first so the core's three-way sum cannot wrap.
+  if (m_start_packet.sd_image_size > DFU_IMAGE_MAX_SIZE_FULL ||
+      m_start_packet.bl_image_size > DFU_BL_IMAGE_MAX_SIZE ||
+      m_start_packet.app_image_size > DFU_IMAGE_MAX_SIZE_FULL ||
+      (sd_bl && m_start_packet.app_image_size != 0u) ||
+      ((mode & DFU_UPDATE_SD) != 0u) != (m_start_packet.sd_image_size != 0u) ||
+      ((mode & DFU_UPDATE_BL) != 0u) != (m_start_packet.bl_image_size != 0u))
   {
     return NRF_ERROR_DATA_SIZE;
   }
@@ -413,7 +450,13 @@ uint32_t dfu_transport_radio_update_start(void)
 
     if (frame.type == GDFU_PKT_FINISH)
     {
-      if (dfu_image_validate() == NRF_SUCCESS && dfu_image_activate() == NRF_SUCCESS)
+      if (dfu_image_validate() == NRF_SUCCESS && !bootloader_image_compatible())
+      {
+        // CRC is fine, but the image would cost this target its radio DFU.
+        send_nack(&frame, GDFU_NACK_IMAGE_META);
+        recover_session();
+      }
+      else if (dfu_image_activate() == NRF_SUCCESS)
       {
         send_ack(&frame, m_session.confirmed_offset);
         finish_ack_window(&frame, m_session.confirmed_offset);

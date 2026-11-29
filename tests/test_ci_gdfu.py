@@ -37,7 +37,7 @@ assert boards, "no GDFU boards selected"
 for board in boards:
     assert "#define SX1262_CS_PIN" in (root / "src/boards" / board / "board.h").read_text(), board
 assert 'args=("BOARD=$BOARD" "GFSK_DFU_ENABLED=1")' in workflow
-assert 'for profile in 1 2; do' in workflow
+assert 'for profile in 1 2 3; do' in workflow
 assert 'make "${args[@]}" "GDFU_PROFILE=$profile" all' in workflow
 assert 'make "${args[@]}" "GDFU_PROFILE=$profile" copy-artifact' in workflow
 jobs = yaml.safe_load(workflow)["jobs"]

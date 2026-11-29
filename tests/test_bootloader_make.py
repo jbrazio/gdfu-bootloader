@@ -28,7 +28,7 @@ class BootloaderMakeTests(unittest.TestCase):
         return result.stdout
 
     def test_radio_profile_artifact_names(self) -> None:
-        for profile, frequency in ((1, 433), (2, 868)):
+        for profile, frequency in ((1, 433), (2, 868), (3, 915)):
             with self.subTest(profile=profile):
                 output = self.make_dry_run("GFSK_DFU_ENABLED=1", f"GDFU_PROFILE={profile}", "BUILD_VERSION=gdfu-abcdef1")
                 self.assertIn(f"heltec_t114_bootloader-gdfu-abcdef1_{frequency}.out", output)

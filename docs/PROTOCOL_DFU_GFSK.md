@@ -14,8 +14,9 @@ The link is unauthenticated: any device in range can observe beacons and send fr
 |---:|---|---|---|
 | 1 | `GDFU_PROFILE_ID_433` | 433.175 MHz | Live-validated end to end on hardware. |
 | 2 | `GDFU_PROFILE_ID_868` | 864.100 MHz | Buildable and selectable at compile time. No end-to-end or regulatory evidence; parity with 433.175 MHz is not claimed. |
+| 3 | `GDFU_PROFILE_ID_915` | 915.000 MHz | Buildable and selectable at compile time. No end-to-end or regulatory evidence. |
 
-Both profiles use the same modulation. A target accepts `START` only on its compiled profile (header byte 6 must equal it). Regional regulatory compliance for either frequency is the deployer's responsibility; no band-specific claim is made here.
+All profiles use the same modulation. A target accepts `START` only on its compiled profile (header byte 6 must equal it). Regional regulatory compliance for any frequency is the deployer's responsibility; no band-specific claim is made here.
 
 | Parameter | Profile 1 | Profile 2 |
 |---|---|---|

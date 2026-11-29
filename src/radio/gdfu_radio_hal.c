@@ -198,7 +198,9 @@ int gdfu_radio_init(void)
   nrf_delay_ms(5);
 
   /* CalibrateImage per datasheet table 9-2 */
-#if GDFU_FREQUENCY_HZ > 800000000u
+#if GDFU_FREQUENCY_HZ > 900000000u
+  uint8_t cimg[3] = { 0x98, 0xE1, 0xE9 };  /* 902–928 MHz band */
+#elif GDFU_FREQUENCY_HZ > 800000000u
   uint8_t cimg[3] = { 0x98, 0xD7, 0xD8 };  /* 863–870 MHz band */
 #else
   uint8_t cimg[3] = { 0x98, 0xD7, 0xDB };  /* 430–440 MHz band */
@@ -230,7 +232,7 @@ int gdfu_radio_init(void)
     SX1262_SET_MODULATION_PARAMS,
     (uint8_t)(br >> 16), (uint8_t)(br >> 8), (uint8_t)br,
     0x09,
-    0x12,  /* rxBw = 187.2 kHz DSB (Semtech SX126X_GFSK_BW_187200), both profiles */
+    0x12,  /* rxBw = 187.2 kHz DSB (Semtech SX126X_GFSK_BW_187200), all profiles */
     (uint8_t)(fdev >> 16), (uint8_t)(fdev >> 8), (uint8_t)fdev,
   };
   if (cmd_write(mod, sizeof(mod)) != 0) return -1;

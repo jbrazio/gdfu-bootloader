@@ -11,7 +11,7 @@ Implementation boundary of the GFSK DFU bootloader on the target. Wire framing a
 
 ## Profile selection
 
-The RF profile is compile-time: `GDFU_PROFILE=1` (433.175 MHz) or `GDFU_PROFILE=2` (864.100 MHz). One profile per build; `gdfu_config.h` maps it to `GDFU_FREQUENCY_HZ` and rejects any other value at compile time. A `START` whose header profile differs from the compiled profile is refused. Radio framing for both profiles: [GDFU RF protocol](PROTOCOL_DFU_GFSK.md).
+The RF profile is compile-time: `GDFU_PROFILE=1` (433.175 MHz) `GDFU_PROFILE=2` (864.100 MHz) or `GDFU_PROFILE=3` (915.000 MHz). One profile per build; `gdfu_config.h` maps it to `GDFU_FREQUENCY_HZ` and rejects any other value at compile time. A `START` whose header profile differs from the compiled profile is refused. Radio framing for all profiles: [GDFU RF protocol](PROTOCOL_DFU_GFSK.md).
 
 ## Entry into GFSK DFU
 
@@ -68,6 +68,7 @@ Session timeouts mirror the RF contract: 30-second active-session timeout (fifte
 # GFSK/USB DFU
 make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_ENABLED=1 GDFU_PROFILE=1 elf
 make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_ENABLED=1 GDFU_PROFILE=2 elf
+make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_ENABLED=1 GDFU_PROFILE=3 elf
 
 # Stock OTAFIX BLE/USB DFU (default; explicit 0 is equivalent)
 make -C bootloader -B BOARD=heltec_t114 elf

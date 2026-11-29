@@ -52,8 +52,9 @@ GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. 
 | --- | --- | --- |
 | `1` | 433.175 MHz | Yes |
 | `2` | 864.1 MHz | No |
+| `3` | 915 MHz | No |
 
-Both profiles use GFSK at 80 kbps, 28 kHz deviation, 187.2 kHz RX bandwidth, and a 32-bit preamble. The proxy and bootloader must use matching settings. Select the bootloader profile at build time, for example:
+All profiles use GFSK at 80 kbps, 28 kHz deviation, 187.2 kHz RX bandwidth, and a 32-bit preamble. The proxy and bootloader must use matching settings. Select the bootloader profile at build time, for example:
 
 ```bash
 make BOARD=heltec_t114 GFSK_DFU_ENABLED=1 GDFU_PROFILE=2 all

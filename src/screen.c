@@ -38,6 +38,8 @@
 #if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
 #if defined(GDFU_PROFILE) && (GDFU_PROFILE == 2)
 #define PROFILE_TEXT "864.1 MHz"
+#elif defined(GDFU_PROFILE) && (GDFU_PROFILE == 3)
+#define PROFILE_TEXT "915 MHz"
 #else
 #define PROFILE_TEXT "433 MHz"
 #endif

@@ -55,7 +55,7 @@ endif
 
 # compiled file name
 GDFU_PROFILE ?= 1
-GDFU_FREQUENCY = $(if $(filter 1,$(GDFU_PROFILE)),433,868)
+GDFU_FREQUENCY = $(word $(GDFU_PROFILE),433 868 915)
 OUT_NAME = $(BOARD)_bootloader-$(BUILD_VERSION)$(if $(filter 1,$(GFSK_DFU_ENABLED)),_$(GDFU_FREQUENCY))
 
 # merged file = compiled + sd

@@ -16,7 +16,7 @@ The RF profile is compile-time: `GDFU_PROFILE=1` (433.175 MHz) or `GDFU_PROFILE=
 
 On reset the bootloader enters GFSK radio DFU when an update is requested — no valid application, DFU button, or `GPREGRET` magic `0xA8` (`DFU_MAGIC_OTA_RESET`) / `0xB1` — unless USB DFU was selected. USB DFU stays available in every GFSK build and takes precedence when chosen: double-reset, `0x4E` (serial-only), or `0x57` (UF2) select it. These magics are the recovery entry when RF operation is impossible.
 
-While advertising, the target beacons every 5 s with its stable target ID (low 32 bits of the BLE MAC, FICR `DEVICEADDR[0]`; zero remapped to `0x01020304`). The ID survives reboots. After a timeout, validation failure, or `ABORT` the target clears volatile session state and returns to advertising; on `FINISH` success it activates the image and reboots into the application.
+While advertising, the target beacons every 5 s with its stable target ID (low 32 bits of the BLE MAC, FICR `DEVICEADDR[0]`; zero remapped to `0x01020304`). The ID survives reboots. The beacon also carries the board ID set in `board.mk`. [PROTOCOL_DFU_GFSK.md](PROTOCOL_DFU_GFSK.md#board-ids) lists the IDs. After a timeout, validation failure, or `ABORT` the target clears volatile session state and returns to advertising; on `FINISH` success it activates the image and reboots into the application.
 
 If no `START` arrives within 10 minutes of entering GFSK DFU and the application is valid, the target writes `DFU_MAGIC_SKIP`, `0x6D`, to `GPREGRET` and reboots into the application. The first `START` addressed to the target disables this timeout until the next reset, since `START` erases the application slot. A target without a valid application keeps advertising.
 

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release versions use `YYYY.M.K` (candidates `YYYY.M.K-rcN`) and are maintained manually in `VERSION`.
 
+## [Unreleased]
+
+### Added
+
+- GFSK beacons now carry a one-byte board ID, such as 1 for the Heltec T114. Older proxies and apps ignore it. `docs/PROTOCOL_DFU_GFSK.md` lists the IDs.
+
 ## [2026.11.2] - 2026-11-28
 
 ### Changed

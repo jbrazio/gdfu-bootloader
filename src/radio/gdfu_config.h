@@ -6,6 +6,12 @@
 #define GDFU_PROTOCOL_VERSION 1u
 #define GDFU_MAX_PAYLOAD 192u
 #define GDFU_BEACON_INTERVAL_MS 5000u
+
+// Board model sent in the BEACON payload; set per board in board.mk.
+// List: docs/PROTOCOL_DFU_GFSK.md. 0 = unknown.
+#ifndef GDFU_BOARD_ID
+#define GDFU_BOARD_ID 0u
+#endif
 #define GDFU_SESSION_TIMEOUT_MS 30000u
 #define GDFU_DATA_ACK_TIMEOUT_MS 2000u
 #define GDFU_CONTROL_TIMEOUT_MS 10000u

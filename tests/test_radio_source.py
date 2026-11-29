@@ -143,5 +143,26 @@ class RadioSourceTests(unittest.TestCase):
         self.assertLess(ack, flow.index("finish_ack_window(&frame, m_session.confirmed_offset);"))
 
 
+    def test_gfsk_boards_have_unique_documented_board_ids(self) -> None:
+        """Beacon board IDs are wire values: unique per board and listed in the protocol doc."""
+        import re
+
+        root = Path(__file__).parents[1]
+        ids = {}
+        for mk in sorted((root / "src" / "boards").glob("*/board.mk")):
+            text = mk.read_text(encoding="utf-8")
+            m = re.search(r"-DGDFU_BOARD_ID=(\d+)", text)
+            if "GFSK_DFU_ENABLED" in text:
+                self.assertIsNotNone(m, mk.parent.name)
+            if m:
+                ids[mk.parent.name] = int(m.group(1))
+        self.assertEqual(len(set(ids.values())), len(ids))
+        doc = (root / "docs" / "PROTOCOL_DFU_GFSK.md").read_text(encoding="utf-8")
+        for board, board_id in ids.items():
+            self.assertIn(f"| {board_id} | `{board}` |", doc)
+        src = (root / "src" / "radio" / "dfu_transport_radio.c").read_text(encoding="utf-8")
+        self.assertIn("tx.payload[0] = GDFU_BOARD_ID;", src)
+
+
 if __name__ == "__main__":
     unittest.main()

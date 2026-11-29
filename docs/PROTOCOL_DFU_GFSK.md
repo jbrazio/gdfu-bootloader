@@ -73,7 +73,7 @@ ID rules:
 
 | Value | Type | Payload / behavior |
 |---:|---|---|
-| 1 | `BEACON` | Empty payload. Sent every 5 s while the target is advertising. Carries the target ID and the compiled profile in the header. |
+| 1 | `BEACON` | One-byte board ID, listed under Board IDs. Older bootloaders send an empty payload, which receivers read as board 0, unknown. Receivers ignore extra bytes. Sent every 5 s while the target is advertising. Carries the target ID and the compiled profile in the header. |
 | 2 | `START` | 16-byte packed Nordic `dfu_start_packet_t` (little-endian struct; see Application metadata). Target validates target ID, profile, mode, and sizes, then erases before acknowledging. |
 | 3 | `READY` | Reserved value. No current sender: `START` acceptance is the `ACK`. |
 | 4 | `DATA` | Image byte range at exact `offset`. Offset zero carries the init packet. The receiver writes only fresh in-order data. |
@@ -87,6 +87,21 @@ ID rules:
 | 12 | `SET_TX_POWER` | One unsigned dBm byte, 10–22 inclusive, session-bound. Proxy sends it after the `START` ACK; the target ACKs only after the SX1262 accepts the new power. Only after this ACK does the proxy report `STREAMING` on BLE. |
 
 Decoders accept all twelve values (the reference codec in `tests/protocol.py` and both C implementations), but current firmware emits only `BEACON`, `START`, `DATA`, `FINISH`, `ABORT`, `SET_TX_POWER`, `ACK`, and `NACK`.
+
+## Board IDs
+
+The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/boards/<board>/board.mk`. Never reuse an ID. New boards go at the end.
+
+| ID | Board |
+|---:|---|
+| 0 | unknown: empty payload or unset |
+| 1 | `heltec_t114` |
+| 2 | `promicro_nrf52840` |
+| 3 | `sensecap_solar_p1` |
+| 4 | `wiscore_rak3401` |
+| 5 | `wiscore_rak4631_board` |
+| 6 | `xiao_nrf52840_ble` |
+| 7 | `xiao_nrf52840_ble_sense` |
 
 ## Sessions, sequence, and offset rules
 

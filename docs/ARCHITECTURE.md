@@ -27,8 +27,8 @@ The proxy queue holds 8 chunks (`MAX_QUEUE_CHUNKS`), 1,536 bytes at the 192-byte
 
 ## Update lifecycle
 
-1. A target without a valid application, or entered into GFSK DFU, beacons every 5 s with its stable target ID.
-2. The proxy discovers beacons (TTL 15 s, 16 entries). The app lists targets and selects one.
+1. A target without a valid application, or entered into GFSK DFU, beacons every 5 s with its stable target ID and board ID.
+2. The proxy discovers beacons (TTL 15 s, 16 entries). The app lists targets with their board model and selects one.
 3. The proxy sends `START` with application-only metadata. The target rejects non-application modes and images larger than flash, then erases the application pages covering the declared image size before acknowledging. This erase runs on every fresh session, so a prior failed session cannot leave programmed bits behind. The proxy allows 15 s for the START ACK (erase takes about 9 s for 109 pages).
 4. The proxy sends `SET_TX_POWER`. Only after its ACK does it report `STREAMING`.
 5. First DATA at offset zero carries the Nordic init packet (device type, revision, SoftDevice list, final image CRC16). Later DATA carries application bytes.

@@ -204,6 +204,8 @@ static void send_beacon(uint32_t target_id)
   tx.target_id = target_id;
   tx.sequence = 0u;
   tx.offset = 0u;
+  tx.length = 1u;
+  tx.payload[0] = GDFU_BOARD_ID;
 
   uint8_t raw[GDFU_MAX_FRAME_SIZE];
   size_t len = 0;

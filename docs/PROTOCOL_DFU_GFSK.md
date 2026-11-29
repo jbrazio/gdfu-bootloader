@@ -129,9 +129,9 @@ The RF in-flight window is one frame: the proxy sends one `DATA` frame and waits
 
 ## Application metadata and init/data mapping
 
-`START` payload: the Nordic `dfu_start_packet_t` packed little-endian, 16 bytes: `[update_mode:1][padding:3][sd_size:4 LE][bl_size:4 LE][app_size:4 LE]`. `update_mode` is `0x04` (application only); SD and bootloader sizes are zero. The proxy substitutes its own application-only probe payload when a client omits the field.
+`START` payload: the Nordic `dfu_start_packet_t` packed little-endian, 16 bytes: `[update_mode:1][padding:3][sd_size:4 LE][bl_size:4 LE][app_size:4 LE]`. `update_mode` is `0x04` (application; SD and bootloader sizes zero) or a non-zero mix of `0x01` (SoftDevice) and `0x02` (bootloader) with application size zero. Bootloaders before SoftDevice/bootloader support NACK those modes with 8 before erasing anything. The proxy substitutes its own application-only probe payload when a client omits the field.
 
-Init packet: the first `DATA` frame (offset zero) carries the Nordic init packet — device type, device revision, application version, SoftDevice FWID list, then extended data whose first two bytes are the final image CRC16 (Nordic CRC-16/CCITT-FALSE over the exact application image). Shipped packages carry a 14-byte init packet. The target requires device type 82 (`0x52`) and a matching SoftDevice FWID (`0xFFFE` matches any); the CRC16 is verified at `FINISH`.
+Init packet: the first `DATA` frame (offset zero) carries the Nordic init packet — device type, device revision, application version, SoftDevice FWID list, then extended data whose first two bytes are the final image CRC16 (Nordic CRC-16/CCITT-FALSE over the exact image). Shipped packages carry a 14-byte init packet. The target requires device type 82 (`0x52`) and a matching SoftDevice FWID (`0xFFFE` matches any); the CRC16 is verified at `FINISH`.
 
 Application data: every `DATA` after the first carries word-aligned image bytes; the final chunk is padded with `0xFF`.
 
@@ -148,7 +148,7 @@ Error codes travel in the `NACK` offset field on RF and in `STATUS.last_error` o
 | 5 | malformed frame or CRC mismatch | target: malformed `SET_TX_POWER`; proxy: oversized `START_DFU` payload |
 | 6 | sequence or offset mismatch | target: out-of-order `DATA` |
 | 7 | retry budget exhausted or timeout | contract value |
-| 8 | image metadata/board/range invalid | target: `START` payload or size checks |
+| 8 | image metadata/board/range invalid | target: `START` payload or size checks; at `FINISH`, a bootloader image without this build's GFSK marker |
 | 9 | image hash/CRC invalid | target: `FINISH` validation failure |
 | 10 | image metadata or board mismatch | contract value |
 | 11 | flash failure | target: erase/init/data flash errors |

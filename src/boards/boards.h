@@ -105,6 +105,7 @@ void led_tick(void);
 //--------------------------------------------------------------------+
 // BUTTONS
 //--------------------------------------------------------------------+
+// UINT32_MAX marks an unconnected button; it is never configured or pressed.
 // Make sure we have at least two buttons (DFU + FRESET since DFU+FRST=OTA)
 #if BUTTONS_NUMBER < 2
 #error "At least two buttons required in the BSP (see 'BUTTONS_NUMBER')"

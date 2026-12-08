@@ -51,6 +51,7 @@ void SysTick_Handler(void) {
 }
 
 void button_init(uint32_t pin) {
+  if (pin == UINT32_MAX) return;
   if (BUTTON_PULL == NRF_GPIO_PIN_PULLDOWN) {
     nrf_gpio_cfg_sense_input(pin, BUTTON_PULL, NRF_GPIO_PIN_SENSE_HIGH);
   } else {
@@ -59,6 +60,7 @@ void button_init(uint32_t pin) {
 }
 
 bool button_pressed(uint32_t pin) {
+  if (pin == UINT32_MAX) return false;
   uint32_t const active_state = (BUTTON_PULL == NRF_GPIO_PIN_PULLDOWN ? 1 : 0);
   return nrf_gpio_pin_read(pin) == active_state;
 }

@@ -8,6 +8,10 @@ All notable changes to this project are documented in this file. Format inspired
 
 - Measure radio session inactivity using elapsed time, preventing unrelated packets or short receive errors from prematurely abandoning an update.
 
+### Added
+
+- Experimental `nicenano_dx_lr30` Make target: custom SX1262 wiring, external TXEN/RXEN, crystal oscillator, S140 6.1.1 and application writes limited below ExtraFS at `0xD4000`. Application-only GFSK updating was exercised on a prototype; data retention and power-loss recovery remain unqualified.
+- Optional SX1262 TXEN and per-board DIO2 RF-switch / DIO3 TCXO selection; existing boards retain their defaults.
 
 ## [2026.11.3] - 2026-11-29
 

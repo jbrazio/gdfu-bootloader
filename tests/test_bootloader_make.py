@@ -4,6 +4,7 @@ import unittest
 
 
 GFSK_BOARDS = (
+    "nicenano_dx_lr30",
     "heltec_t114",
     "promicro_nrf52840",
     "wiscore_rak4631_board",
@@ -16,6 +17,17 @@ SX1262_PINS = ("SPI_INSTANCE", "CS_PIN", "RESET_PIN", "BUSY_PIN", "DIO1_PIN", "S
 
 
 class BootloaderMakeTests(unittest.TestCase):
+    def test_dx_lr30_reserves_extrafs_for_both_transports(self) -> None:
+        for enabled in ("0", "1"):
+            output = self.make_dry_run(f"GFSK_DFU_ENABLED={enabled}", board="nicenano_dx_lr30")
+            self.assertIn("-DDFU_APP_DATA_RESERVED=32*4096", output)
+            self.assertIn("-DGDFU_BOARD_ID=8", output)
+            self.assertIn("s140_nrf52_6.1.1", output)
+
+    def test_dx_lr30_rejects_debug_layout_that_overwrites_extrafs(self) -> None:
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.make_dry_run("DEBUG=1", board="nicenano_dx_lr30")
+
     def make_dry_run(self, *variables: str, board: str = "heltec_t114") -> str:
         bootloader = Path(__file__).parents[1]
         result = subprocess.run(

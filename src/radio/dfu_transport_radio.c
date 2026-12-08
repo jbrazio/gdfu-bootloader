@@ -266,8 +266,7 @@ uint32_t dfu_transport_radio_update_start(void)
   m_done = false;
 
   uint8_t rx_raw[GDFU_MAX_FRAME_SIZE];
-  uint8_t session_idle_ticks = 0;
-  const uint8_t max_idle_ticks = GDFU_SESSION_TIMEOUT_MS / GDFU_DATA_ACK_TIMEOUT_MS;
+  uint32_t last_session_activity_ms = board_millis();
 
   // START is the point of no return: it erases the app slot. Before it, the
   // slot is untouched, so an idle target can safely go back to the app.
@@ -301,13 +300,14 @@ uint32_t dfu_transport_radio_update_start(void)
     int rc = gdfu_radio_recv(rx_raw, sizeof(rx_raw), &rx_len,
                              (m_session.state == GDFU_STATE_ADVERTISING) ? GDFU_BEACON_INTERVAL_MS : GDFU_DATA_ACK_TIMEOUT_MS);
 
-    // Elapsed-time accounting: every receive window that ends without a
-    // frame addressed to this session advances the idle clock, so co-channel
-    // traffic (other targets' beacons, noise) cannot pin a session open.
-    if (m_session.state == GDFU_STATE_RECEIVING && ++session_idle_ticks >= max_idle_ticks)
+    // A receive can return immediately on unrelated traffic or an error.
+    // Count actual elapsed time, not receive calls. Unsigned subtraction
+    // also handles the millisecond clock wrapping.
+    if (m_session.state == GDFU_STATE_RECEIVING &&
+        gdfu_session_idle_expired(board_millis(), last_session_activity_ms))
     {
       recover_session();
-      session_idle_ticks = 0;
+      last_session_activity_ms = board_millis();
       continue;
     }
 
@@ -339,7 +339,7 @@ uint32_t dfu_transport_radio_update_start(void)
           frame.session_id == m_session.session_id)
       {
         send_ack(&frame, m_session.confirmed_offset);
-        session_idle_ticks = 0;
+        last_session_activity_ms = board_millis();
         continue;
       }
       // A proxy reset loses its session but leaves this single-bank DFU core
@@ -373,7 +373,7 @@ uint32_t dfu_transport_radio_update_start(void)
         continue;
       }
       send_ack(&frame, 0u);
-      session_idle_ticks = 0;
+      last_session_activity_ms = board_millis();
       continue;
     }
 
@@ -385,7 +385,7 @@ uint32_t dfu_transport_radio_update_start(void)
 
     // Valid session traffic: any frame carrying our session ID resets the
     // idle clock (whether or not the command itself validates).
-    session_idle_ticks = 0;
+    last_session_activity_ms = board_millis();
 
     if (frame.type == GDFU_PKT_SET_TX_POWER)
     {

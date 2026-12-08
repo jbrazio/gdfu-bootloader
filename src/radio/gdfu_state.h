@@ -59,4 +59,10 @@ void gdfu_session_recover(gdfu_session_t *session);
 bool gdfu_session_active(const gdfu_session_t *session, uint64_t session_id);
 bool gdfu_tx_power_valid(uint8_t dbm);
 
+/* Unrelated packets must not turn receive-call counts into elapsed time. */
+static inline bool gdfu_session_idle_expired(uint32_t now_ms, uint32_t last_activity_ms)
+{
+  return (uint32_t)(now_ms - last_activity_ms) >= GDFU_SESSION_TIMEOUT_MS;
+}
+
 #endif

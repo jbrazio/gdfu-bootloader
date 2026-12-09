@@ -96,7 +96,9 @@ if (GFSK_DFU_TARGET STREQUAL "1" OR GFSK_DFU_PROXY STREQUAL "1")
   add_compile_definitions(GFSK_DFU=1)
   target_sources(bootloader PUBLIC
     src/radio/gdfu_frame.c
+    src/radio/gdfu_radio_profile.c
     src/radio/gdfu_radio_hal.c
+    src/radio/gdfu_radio_port_nrf.c
     ${NRFX_DIR}/drivers/src/nrfx_spim.c
     )
   target_include_directories(bootloader PUBLIC src/radio)

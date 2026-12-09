@@ -99,8 +99,3 @@ bool gdfu_session_active(const gdfu_session_t *session, uint64_t session_id)
   return session->state == GDFU_STATE_RECEIVING && session_id != 0u &&
          session_id == session->session_id;
 }
-
-bool gdfu_tx_power_valid(uint8_t dbm)
-{
-  return dbm >= GDFU_MIN_TX_POWER_DBM && dbm <= GDFU_MAX_TX_POWER_DBM;
-}

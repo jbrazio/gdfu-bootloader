@@ -10,12 +10,42 @@ class BootloaderStateTests(unittest.TestCase):
         root = Path(__file__).parents[1]
         source = root / "tests" / "test_gdfu_state.c"
         state = root / "src" / "radio" / "gdfu_state.c"
+        profile = root / "src" / "radio" / "gdfu_radio_profile.c"
         include = root / "src" / "radio"
 
         with tempfile.TemporaryDirectory() as output:
             binary = Path(output) / "gdfu-state-test"
             subprocess.run(
-                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(include), str(source), str(state), "-o", str(binary)],
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(include), str(source), str(state), str(profile), "-o", str(binary)],
+                check=True,
+            )
+            subprocess.run([str(binary)], check=True)
+
+    def test_radio_profile_table_matches_compiled_values(self) -> None:
+        """Catches the proxy's runtime profile table drifting from the target's compile-time settings."""
+        root = Path(__file__).parents[1]
+        source = root / "tests" / "test_gdfu_radio_profile.c"
+        profile = root / "src" / "radio" / "gdfu_radio_profile.c"
+        include = root / "src" / "radio"
+
+        with tempfile.TemporaryDirectory() as output:
+            binary = Path(output) / "gdfu-profile-test"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(include), str(source), str(profile), "-o", str(binary)],
+                check=True,
+            )
+            subprocess.run([str(binary)], check=True)
+
+    def test_radio_hal_start_poll_against_fake_port(self) -> None:
+        """Catches the SX1262 driver mishandling pending/CRC/oversize paths without hardware."""
+        root = Path(__file__).parents[1]
+        radio = root / "src" / "radio"
+        sources = [root / "tests" / "test_gdfu_radio_hal.c", radio / "gdfu_radio_hal.c", radio / "gdfu_radio_profile.c"]
+
+        with tempfile.TemporaryDirectory() as output:
+            binary = Path(output) / "gdfu-hal-test"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(radio), *map(str, sources), "-o", str(binary)],
                 check=True,
             )
             subprocess.run([str(binary)], check=True)

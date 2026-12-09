@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "gdfu_config.h"
+#include "gdfu_radio_profile.h"
 
 typedef enum
 {
@@ -57,6 +58,5 @@ gdfu_data_result_t gdfu_session_data(gdfu_session_t *session, uint64_t session_i
                                      uint16_t length);
 void gdfu_session_recover(gdfu_session_t *session);
 bool gdfu_session_active(const gdfu_session_t *session, uint64_t session_id);
-bool gdfu_tx_power_valid(uint8_t dbm);
 
 #endif

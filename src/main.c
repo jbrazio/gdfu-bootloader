@@ -67,6 +67,13 @@
 #include "pstorage.h"
 #include "nrfx_nvmc.h"
 
+#if defined(GFSK_DFU_PROXY) && (GFSK_DFU_PROXY == 1)
+#include "ble_proxy.h"
+#include "gdfu_proxy.h"
+#include "nrf_wdt.h"
+extern uint32_t board_millis(void);
+#endif
+
 #ifdef NRF_USBD
 
 #include "uf2/uf2.h"
@@ -146,8 +153,8 @@ bool _ota_connected = false;
 bool _sd_inited = false;
 
 bool is_ota(void) {
-#if defined(GFSK_DFU_TARGET) && (GFSK_DFU_TARGET == 1)
-  return false;
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
+  return false; // GFSK builds never run the stock BLE DFU transport
 #else
   return _ota_dfu;
 #endif
@@ -156,6 +163,9 @@ bool is_ota(void) {
 static void check_dfu_mode(void);
 #if !defined(GFSK_DFU_TARGET) || (GFSK_DFU_TARGET != 1)
 static uint32_t ble_stack_init(void);
+#endif
+#if defined(GFSK_DFU_PROXY) && (GFSK_DFU_PROXY == 1)
+static void proxy_run(void);
 #endif
 
 // The SoftDevice must only be initialized if a chip reset has occurred.
@@ -327,6 +337,21 @@ static void check_dfu_mode(void) {
       #endif
     }
     usb_teardown();
+#elif defined(GFSK_DFU_PROXY) && (GFSK_DFU_PROXY == 1)
+    // Same USB recovery paths as the target build. Anything else (DFU button,
+    // no valid app, app-requested OTA) runs the GDFU Proxy until reset.
+    bool const usb_dfu = serial_only_dfu || uf2_dfu || double_reset;
+    if (usb_dfu) {
+      led_state(STATE_USB_UNMOUNTED);
+      usb_init(serial_only_dfu);
+      bootloader_dfu_start(false, double_reset ? 0 : 3000, !double_reset);
+      usb_teardown();
+    } else {
+      if (!_sd_inited) mbr_init_sd();
+      _sd_inited = true;
+      ble_stack_init();
+      proxy_run(); // never returns
+    }
 #else
     if (_ota_dfu) {
       #ifdef DISPLAY_PIN_SCK
@@ -362,7 +387,7 @@ static void check_dfu_mode(void) {
 }
 
 #if !defined(GFSK_DFU_TARGET) || (GFSK_DFU_TARGET != 1)
-// Initializes the SotdDevice by following SD specs section
+// Initializes the SoftDevice by following SD specs section
 // "Master Boot Record and SoftDevice initializaton procedure"
 static uint32_t ble_stack_init(void) {
   // Forward vector table to bootloader address so that we can handle BLE events
@@ -438,6 +463,52 @@ void assert_nrf_callback(uint16_t line_num, uint8_t const* p_file_name) {
   app_error_fault_handler(0xDEADBEEF, 0, 0);
 }
 
+#if defined(GFSK_DFU_PROXY) && (GFSK_DFU_PROXY == 1)
+//--------------------------------------------------------------------+
+// GDFU Proxy mode
+//--------------------------------------------------------------------+
+uint64_t gdfu_proxy_random_u64(void) {
+  uint8_t bytes[8] = { 0 };
+  uint8_t avail = 0;
+  while (avail < sizeof(bytes)) {
+    sd_rand_application_bytes_available_get(&avail);
+  }
+  sd_rand_application_vector_get(bytes, sizeof(bytes));
+  uint64_t v = 0;
+  for (int i = 0; i < 8; i++) v = (v << 8) | bytes[i];
+  return v;
+}
+
+static void proxy_run(void) {
+  #ifdef DISPLAY_PIN_SCK
+    board_display_init();
+  #endif
+  led_state(STATE_GFSK_ADVERTISING);
+  gdfu_proxy_start();
+  ble_proxy_init();
+
+  bool was_connected = false;
+  for (;;) {
+    // Feed the watchdog in case the application enabled it.
+    if (nrf_wdt_started(NRF_WDT)) {
+      for (uint8_t i = 0; i < 8; i++) nrf_wdt_reload_request_set(NRF_WDT, i);
+    }
+    app_sched_execute(); // SD events → ble_evt_dispatch
+    gdfu_proxy_poll(board_millis());
+    ble_proxy_poll();
+
+    bool const connected = ble_proxy_connected();
+    if (connected != was_connected) {
+      led_state(connected ? STATE_BLE_CONNECTED : STATE_GFSK_ADVERTISING);
+      was_connected = connected;
+    }
+  #ifdef DISPLAY_PIN_SCK
+    screen_proxy_tick(board_millis());
+  #endif
+  }
+}
+#endif
+
 /*------------------------------------------------------------------*/
 /* SoftDevice Event handler
  *------------------------------------------------------------------*/
@@ -472,7 +543,7 @@ uint32_t proc_ble(void) {
     }
 
 #if !defined(GFSK_DFU_TARGET) || (GFSK_DFU_TARGET != 1)
-    // from dfu_transport_ble
+    // from dfu_transport_ble, or ble_proxy.c in the proxy build
     extern void ble_evt_dispatch(ble_evt_t* p_ble_evt);
     ble_evt_dispatch(evt);
 #endif

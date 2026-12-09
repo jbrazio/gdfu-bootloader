@@ -93,8 +93,13 @@ void usb_init(bool cdc_only) {
     tusb_hal_nrf_power_event(NRFX_POWER_USB_EVT_READY);
   }
 
+#if CFG_TUD_MSC
   usb_desc_init(cdc_only);
   uf2_init();
+#else
+  (void) cdc_only;
+  usb_desc_init(true);
+#endif
   tusb_init();
 
   #ifdef DISPLAY_PIN_SCK

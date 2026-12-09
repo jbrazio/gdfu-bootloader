@@ -248,19 +248,26 @@ else ()
   # USB transport
   target_sources(bootloader PUBLIC
     src/boards/${BOARD}/pinconfig.c
-    src/usb/msc_uf2.c
     src/usb/usb.c
     src/usb/usb_desc.c
-    src/usb/uf2/ghostfat.c
     # TinyUSB
     ${TINYUSB_DIR}/portable/nordic/nrf5x/dcd_nrf5x.c
     ${TINYUSB_DIR}/common/tusb_fifo.c
     ${TINYUSB_DIR}/device/usbd.c
     ${TINYUSB_DIR}/device/usbd_control.c
     ${TINYUSB_DIR}/class/cdc/cdc_device.c
-    ${TINYUSB_DIR}/class/msc/msc_device.c
     ${TINYUSB_DIR}/tusb.c
     )
+  # The proxy image has no room for the UF2 drive; USB serial DFU stays.
+  if (GFSK_DFU_PROXY STREQUAL "1")
+    add_compile_definitions(USB_MSC_UF2=0)
+  else ()
+    target_sources(bootloader PUBLIC
+      src/usb/msc_uf2.c
+      src/usb/uf2/ghostfat.c
+      ${TINYUSB_DIR}/class/msc/msc_device.c
+      )
+  endif ()
 endif ()
 
 #----------------------------------------------------

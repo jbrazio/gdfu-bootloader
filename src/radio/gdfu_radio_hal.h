@@ -7,6 +7,22 @@
 
 #include "gdfu_config.h"
 
+// Poll results for the nonblocking API.
+#define GDFU_RADIO_DONE 0
+#define GDFU_RADIO_PENDING 1
+#define GDFU_RADIO_ERROR (-1)
+
+// Nonblocking API (proxy). configure() validates before touching the chip.
+int gdfu_radio_configure(uint8_t profile, uint8_t tx_power_dbm);
+uint8_t gdfu_radio_profile(void);
+int gdfu_radio_tx_start(const uint8_t *data, size_t length);
+int gdfu_radio_tx_poll(void);
+int gdfu_radio_rx_start(void);
+// DONE: frame copied, *length and *rssi set. PENDING: still listening (CRC
+// failures restart RX silently). ERROR: chip or buffer problem; RX stopped.
+int gdfu_radio_rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *rssi);
+
+// Blocking API (target); built on the calls above with the compiled-in profile.
 int gdfu_radio_init(void);
 int gdfu_radio_set_tx_power(uint8_t dbm);
 int gdfu_radio_send(const uint8_t *buf, size_t len, uint32_t timeout_ms);

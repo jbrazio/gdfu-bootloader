@@ -53,7 +53,10 @@
 
 //------------- Class enabled -------------//
 #define CFG_TUD_CDC                 1
-#define CFG_TUD_MSC                 1
+#ifndef USB_MSC_UF2
+#define USB_MSC_UF2                 1
+#endif
+#define CFG_TUD_MSC                 USB_MSC_UF2
 
 /*------------------------------------------------------------------*/
 /* CLASS DRIVER

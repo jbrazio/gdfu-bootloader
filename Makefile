@@ -49,14 +49,29 @@ BUILD_VERSION := $(BUILD_VERSION)
 GIT_SUBMODULE_VERSIONS :=
 BOOTLOADER_VERSION := $(BUILD_VERSION)
 
-ifeq ($(GFSK_DFU_ENABLED),1)
+ifdef GFSK_DFU_ENABLED
+$(error GFSK_DFU_ENABLED was renamed: use GFSK_DFU_TARGET=1 (target) or GFSK_DFU_PROXY=1 (proxy))
+endif
+ifeq ($(GFSK_DFU_TARGET)$(GFSK_DFU_PROXY),11)
+$(error GFSK_DFU_TARGET and GFSK_DFU_PROXY are exclusive)
+endif
+GFSK_DFU = $(if $(filter 1,$(GFSK_DFU_TARGET)$(GFSK_DFU_PROXY)),1)
+
+ifeq ($(GFSK_DFU),1)
+# Shared by target and proxy: SX1262 HAL, SPIM, direct-NVMC USB DFU path.
+CFLAGS += -DGFSK_DFU=1
 BOOTLOADER_VERSION := $(if $(filter gdfu-%,$(BUILD_VERSION)),$(BUILD_VERSION),gdfu-$(BUILD_VERSION))
 endif
 
 # compiled file name
 GDFU_PROFILE ?= 1
 GDFU_FREQUENCY = $(word $(GDFU_PROFILE),433 868 915)
-OUT_NAME = $(BOARD)_bootloader-$(BUILD_VERSION)$(if $(filter 1,$(GFSK_DFU_ENABLED)),_$(GDFU_FREQUENCY))
+ifeq ($(GFSK_DFU_PROXY),1)
+# The proxy selects its profile at runtime: one image per board.
+OUT_NAME = proxy_$(BOARD)-$(BUILD_VERSION)
+else
+OUT_NAME = $(BOARD)_bootloader-$(BUILD_VERSION)$(if $(filter 1,$(GFSK_DFU_TARGET)),_$(GDFU_FREQUENCY))
+endif
 
 # merged file = compiled + sd
 MERGED_FILE = $(OUT_NAME)_$(SD_NAME)_$(SD_VERSION)
@@ -113,10 +128,12 @@ GDB_BMP = $(GDB) -ex 'target extended-remote $(BMP_PORT)' -ex 'monitor swdp_scan
 # Build directory
 BUILD = _build/build-$(BOARD)
 # Make doesn't track CFLAGS; keep GFSK and stock objects apart.
-ifeq ($(GFSK_DFU_ENABLED),1)
+ifeq ($(GFSK_DFU_TARGET),1)
 BUILD := $(BUILD)-gfsk
 endif
-ifneq ($(GDFU_PROFILE),)
+ifeq ($(GFSK_DFU_PROXY),1)
+BUILD := $(BUILD)-proxy
+else ifneq ($(GDFU_PROFILE),)
 BUILD := $(BUILD)-profile$(GDFU_PROFILE)
 CFLAGS += -DGDFU_PROFILE=$(GDFU_PROFILE)
 endif
@@ -161,12 +178,22 @@ C_SRC += \
 C_SRC += src/boards/boards.c
 
 # GFSK radio module
-ifeq ($(GFSK_DFU_ENABLED),1)
-C_SRC += src/radio/gdfu_state.c \
-         src/radio/gdfu_frame.c \
+ifeq ($(GFSK_DFU),1)
+C_SRC += src/radio/gdfu_frame.c \
+         src/radio/gdfu_radio_profile.c \
          src/radio/gdfu_radio_hal.c \
-         src/radio/dfu_transport_radio.c \
+         src/radio/gdfu_radio_port_nrf.c \
          $(NRFX_PATH)/drivers/src/nrfx_spim.c
+endif
+ifeq ($(GFSK_DFU_TARGET),1)
+C_SRC += src/radio/gdfu_state.c \
+         src/radio/dfu_transport_radio.c
+endif
+ifeq ($(GFSK_DFU_PROXY),1)
+C_SRC += src/proxy/gdfu_proxy_state.c \
+         src/proxy/gdfu_proxy.c \
+         src/proxy/ble_proxy.c
+IPATH += src/proxy
 endif
 
 # nrfx
@@ -182,7 +209,7 @@ C_SRC += $(SDK11_PATH)/libraries/bootloader_dfu/dfu_transport_serial.c
 C_SRC += $(SDK11_PATH)/libraries/bootloader_dfu/dfu_single_bank.c
 C_SRC += $(SDK11_PATH)/drivers_nrf/pstorage/pstorage_raw.c
 
-ifneq ($(GFSK_DFU_ENABLED),1)
+ifneq ($(GFSK_DFU),1)
 C_SRC += $(SDK11_PATH)/libraries/bootloader_dfu/dfu_transport_ble.c
 C_SRC += $(SDK11_PATH)/ble/ble_services/ble_dfu/ble_dfu.c
 C_SRC += $(SDK11_PATH)/ble/ble_services/ble_dis/ble_dis.c
@@ -215,12 +242,10 @@ else
 # pinconfig is required for 840 for CF2
 C_SRC += src/boards/$(BOARD)/pinconfig.c
 
-# USB Application ( MSC + UF2 )
+# USB Application ( CDC serial DFU, plus MSC + UF2 drive unless the proxy build )
 C_SRC += \
-	src/usb/msc_uf2.c \
 	src/usb/usb_desc.c \
-	src/usb/usb.c \
-	src/usb/uf2/ghostfat.c
+	src/usb/usb.c
 
 # TinyUSB stack
 C_SRC += \
@@ -229,8 +254,17 @@ C_SRC += \
 	$(TUSB_PATH)/device/usbd.c \
 	$(TUSB_PATH)/device/usbd_control.c \
 	$(TUSB_PATH)/class/cdc/cdc_device.c \
-	$(TUSB_PATH)/class/msc/msc_device.c \
 	$(TUSB_PATH)/tusb.c
+
+# The proxy image has no room for the UF2 drive; USB serial DFU stays.
+ifeq ($(GFSK_DFU_PROXY),1)
+CFLAGS += -DUSB_MSC_UF2=0
+else
+C_SRC += \
+	src/usb/msc_uf2.c \
+	src/usb/uf2/ghostfat.c \
+	$(TUSB_PATH)/class/msc/msc_device.c
+endif
 
 endif
 
@@ -321,6 +355,12 @@ CFLAGS += \
 
 # Suppress warning caused by SDK
 CFLAGS += -Wno-unused-parameter -Wno-expansion-to-defined
+
+# Newer GCC (15+, e.g. Homebrew on macOS) adds warnings the SDK trips; keep
+# them visible but not fatal. cc-option drops flags the compiler lacks.
+cc-option = $(if $(shell $(CC) -Werror $(1) -c -x c /dev/null -o /dev/null 2>/dev/null && echo y),$(1))
+CFLAGS += $(call cc-option,-Wno-error=array-bounds)
+CFLAGS += $(call cc-option,-Wno-error=unterminated-string-initialization)
 
 # Nordic Softdevice SDK header files contains inline assembler that has
 # broken constraints. As a result the IPA-modref pass, introduced in gcc-11,

@@ -81,7 +81,7 @@ ID rules:
 | 5 | `ACK` | Echoed sequence; offset field is the confirmed image offset (init packet included). |
 | 6 | `NACK` | Echoed sequence; offset field is the error code. The sender retries only the permitted frame. |
 | 7 | `STATUS` | Reserved value. Not currently sent. |
-| 8 | `FINISH` | Empty payload. Requests postvalidation and activation. |
+| 8 | `FINISH` | Empty payload, or one byte with bit 0 set to activate a bootloader without the GFSK marker (a deliberate downgrade, for example to OTAFIX). Requests postvalidation and activation. |
 | 9 | `COMPLETE` | Reserved value. No current sender: `FINISH` success is an `ACK`, after which the target boots the application. |
 | 10 | `ABORT` | Empty payload. Target acknowledges, clears volatile session state, and returns to advertising. |
 | 11 | `ERROR` | Reserved value. Failures use `NACK`. |
@@ -149,13 +149,14 @@ Error codes travel in the `NACK` offset field on RF and in `STATUS.last_error` o
 | 5 | malformed frame or CRC mismatch | target: malformed `SET_TX_POWER`; proxy: oversized `START_DFU` payload |
 | 6 | sequence or offset mismatch | target: out-of-order `DATA` |
 | 7 | retry budget exhausted or timeout | contract value |
-| 8 | image metadata/board/range invalid | target: `START` payload or size checks; at `FINISH`, a bootloader image without this build's GFSK marker |
+| 8 | image metadata/board/range invalid | target: `START` payload or size checks |
 | 9 | image hash/CRC invalid | target: `FINISH` validation failure |
 | 10 | image metadata or board mismatch | contract value |
 | 11 | flash failure | target: erase/init/data flash errors |
 | 12 | reserved | scoped to file management (`PACKAGE`); never used by the RF/DFU status domain |
 | 13 | radio/BLE transport failure | target: `SET_TX_POWER` radio failure; proxy: RF op failure |
 | 14 | target busy (session still open) | target: `START` while another session is open; clears after the 30 s session timeout |
+| 15 | bootloader image is not a GFSK build for this board and band | target: `FINISH` of a bootloader without this build's marker and without the force bit |
 
 ## Test vector
 

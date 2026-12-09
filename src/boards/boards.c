@@ -373,7 +373,7 @@ uint32_t board_millis(void) {
 void led_tick(void) {
   uint32_t millis = _systick_count;
 
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
   if (gfsk_led_pattern) {
     uint32_t cycle = millis % GFSK_LED_CYCLE_MS;
     bool const on = cycle < GFSK_LED_UNIT_MS ||

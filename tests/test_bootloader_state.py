@@ -10,12 +10,79 @@ class BootloaderStateTests(unittest.TestCase):
         root = Path(__file__).parents[1]
         source = root / "tests" / "test_gdfu_state.c"
         state = root / "src" / "radio" / "gdfu_state.c"
+        profile = root / "src" / "radio" / "gdfu_radio_profile.c"
         include = root / "src" / "radio"
 
         with tempfile.TemporaryDirectory() as output:
             binary = Path(output) / "gdfu-state-test"
             subprocess.run(
-                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(include), str(source), str(state), "-o", str(binary)],
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(include), str(source), str(state), str(profile), "-o", str(binary)],
+                check=True,
+            )
+            subprocess.run([str(binary)], check=True)
+
+    def test_radio_profile_table_matches_compiled_values(self) -> None:
+        """Catches the proxy's runtime profile table drifting from the target's compile-time settings."""
+        root = Path(__file__).parents[1]
+        source = root / "tests" / "test_gdfu_radio_profile.c"
+        profile = root / "src" / "radio" / "gdfu_radio_profile.c"
+        include = root / "src" / "radio"
+
+        with tempfile.TemporaryDirectory() as output:
+            binary = Path(output) / "gdfu-profile-test"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(include), str(source), str(profile), "-o", str(binary)],
+                check=True,
+            )
+            subprocess.run([str(binary)], check=True)
+
+    def test_radio_hal_start_poll_against_fake_port(self) -> None:
+        """Catches the SX1262 driver mishandling pending/CRC/oversize paths without hardware."""
+        root = Path(__file__).parents[1]
+        radio = root / "src" / "radio"
+        sources = [root / "tests" / "test_gdfu_radio_hal.c", radio / "gdfu_radio_hal.c", radio / "gdfu_radio_profile.c"]
+
+        with tempfile.TemporaryDirectory() as output:
+            binary = Path(output) / "gdfu-hal-test"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(radio), *map(str, sources), "-o", str(binary)],
+                check=True,
+            )
+            subprocess.run([str(binary)], check=True)
+
+    def test_proxy_state_engine_ported_from_esp32(self) -> None:
+        """Catches the shared discovery/session engine drifting from the ESP32 proxy."""
+        root = Path(__file__).parents[1]
+        sources = [root / "tests" / "test_gdfu_proxy_state.c", root / "src" / "proxy" / "gdfu_proxy_state.c"]
+        self._run_c(sources)
+
+    def test_proxy_core_ble_contract_and_rf_chain(self) -> None:
+        """Catches the proxy accepting bad input, advancing on stale ACKs or skipping the RF ABORT."""
+        root = Path(__file__).parents[1]
+        radio, proxy = root / "src" / "radio", root / "src" / "proxy"
+        sources = [root / "tests" / "test_gdfu_proxy.c", proxy / "gdfu_proxy.c", proxy / "gdfu_proxy_state.c",
+                   radio / "gdfu_frame.c", radio / "gdfu_radio_profile.c"]
+        self._run_c(sources)
+
+    def _run_c(self, sources) -> None:
+        root = Path(__file__).parents[1]
+        with tempfile.TemporaryDirectory() as output:
+            binary = Path(output) / "host-test"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(root / "src" / "radio"),
+                 "-I", str(root / "src" / "proxy"), *map(str, sources), "-o", str(binary)],
+                check=True,
+            )
+            subprocess.run([str(binary)], check=True)
+
+    def test_screen_proxy_progress_and_throttle(self) -> None:
+        """Catches the proxy status page overflowing the progress bar or redrawing too often."""
+        root = Path(__file__).parents[1]
+        with tempfile.TemporaryDirectory() as output:
+            binary = Path(output) / "screen-test"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(root / "src"),
+                 str(root / "tests" / "test_screen_proxy.c"), "-o", str(binary)],
                 check=True,
             )
             subprocess.run([str(binary)], check=True)

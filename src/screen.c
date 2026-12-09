@@ -27,7 +27,7 @@
 #if defined(DISPLAY_PIN_SCK)
 
 #ifndef BANNER_TEXT
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
 #define BANNER_TEXT "made by kasvoton . meshcore.pt"
 #else
 #define BANNER_TEXT "made by oltaco / github.com/oltaco"
@@ -35,7 +35,7 @@
 #endif //BANNER_TEXT
 
 // Radio profile label, white on the black strip under the bottom bar (GFSK builds only). Default matches gdfu_config.h (433).
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GFSK_DFU_TARGET) && (GFSK_DFU_TARGET == 1)
 #if defined(GDFU_PROFILE) && (GDFU_PROFILE == 2)
 #define PROFILE_TEXT "864.1 MHz"
 #elif defined(GDFU_PROFILE) && (GDFU_PROFILE == 3)
@@ -304,7 +304,7 @@ void screen_draw_ble(void) {
   // Print title, version, OTA, banner
   print_centered(DISPLAY_TITLE_Y, COLOR_WHITE, DISPLAY_TITLE, FONT_SIZE_LARGE);
   print_centered(UF2_VERSION_BASE_Y, COLOR_PURPLE, UF2_VERSION_BASE, 1);
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GFSK_DFU_TARGET) && (GFSK_DFU_TARGET == 1)
   print_centered(BLE_OTA_Y, COLOR_WHITE, "GFSK DFU", FONT_SIZE_LARGE);
 #else
   print_centered(BLE_OTA_Y, COLOR_WHITE, "BLE OTA", FONT_SIZE_LARGE);
@@ -317,5 +317,136 @@ void screen_draw_ble(void) {
 
   draw_screen(frame_buf);
 }
+
+#if defined(GFSK_DFU_PROXY) && (GFSK_DFU_PROXY == 1)
+#include "gdfu_proxy.h"
+#include "screen_proxy_logic.h"
+
+// Live proxy page, the ESP32 proxy OLED layout at 2x on 240x135:
+//   title band | STATE*TARGET | (spacer) | freq bw | QUEUE:n/8 ERR:n | progress bar
+// No snprintf: it costs ~5 KB of newlib the image does not have.
+// A full redraw is 240x135x2 bytes over SPIM0 at 4 MHz, about 130 ms of
+// blocking. The radio sits on SPIM2 and holds a received frame in its FIFO
+// (DIO1 is a level), and the SoftDevice runs BLE from interrupts, so the
+// 2 s streaming throttle keeps this off the RF deadlines (2 s DATA ACK).
+#define PROXY_TEXT_X    6
+#define PROXY_BAND_H    30
+#define PROXY_BAR_X     6
+#define PROXY_BAR_Y     114
+#define PROXY_BAR_H     16
+#define PROXY_BAR_W     (DISPLAY_WIDTH - 2 * PROXY_BAR_X)
+
+static char* put_str(char* p, const char* s) {
+  while (*s) *p++ = *s++;
+  return p;
+}
+
+static char* put_uint(char* p, uint32_t v, int min_digits) {
+  char tmp[10];
+  int n = 0;
+  do { tmp[n++] = (char) ('0' + v % 10u); v /= 10u; } while (v);
+  while (n < min_digits) tmp[n++] = '0';
+  while (n) *p++ = tmp[--n];
+  return p;
+}
+
+static char* put_hex32(char* p, uint32_t v) {
+  for (int i = 28; i >= 0; i -= 4) *p++ = "0123456789ABCDEF"[(v >> i) & 0xF];
+  return p;
+}
+
+static void draw_proxy_page(const gdfu_proxy_status_t* st) {
+  char line[40];
+  char* p;
+  drawBar(0, PROXY_BAND_H, COLOR_GREEN);
+  drawBar(PROXY_BAND_H, DISPLAY_HEIGHT - PROXY_BAND_H, COLOR_BLUE);
+  print_centered(7, COLOR_BLACK, "GFSK DFU PROXY", 2);
+
+  p = line;
+  if (st->last_error) {
+    p = put_str(p, "ERR ");
+    p = put_uint(p, st->last_error, 1);
+  } else {
+    p = put_str(p, st->flashing ? "FLASHING" : st->target_id ? "READY" : "IDLE");
+  }
+  *p++ = '*';
+  p = st->target_id ? put_hex32(p, st->target_id) : put_str(p, "NONE");
+  *p = 0;
+  print(PROXY_TEXT_X, 35, COLOR_WHITE, line, 2);
+
+  p = put_uint(line, st->frequency_hz / 1000000u, 1);
+  *p++ = '.';
+  p = put_uint(p, (st->frequency_hz / 1000u) % 1000u, 3);
+  p = put_str(p, "MHZ ");
+  p = put_uint(p, st->rx_bandwidth_hz / 1000u, 1);
+  p = put_str(p, "KHZ");
+  *p = 0;
+  print(PROXY_TEXT_X, 67, COLOR_WHITE, line, 2);
+
+  p = put_str(line, "QUEUE:");
+  p = put_uint(p, st->queue_count, 1);
+  *p++ = '/';
+  p = put_uint(p, GDFU_PROXY_QUEUE_CHUNKS, 1);
+  p = put_str(p, " ERR:");
+  p = put_uint(p, st->error_count, 1);
+  *p = 0;
+  print(PROXY_TEXT_X, 87, COLOR_WHITE, line, 2);
+
+  // Progress bar: outline in white, fill in orange.
+  uint32_t const fill = screen_proxy_progress_px(st->confirmed_bytes, st->total_bytes, PROXY_BAR_W);
+  for (int x = PROXY_BAR_X; x < PROXY_BAR_X + PROXY_BAR_W; ++x) {
+    uint8_t* col = frame_buf + x * DISPLAY_HEIGHT + PROXY_BAR_Y;
+    int const inside = x - PROXY_BAR_X;
+    memset(col, (uint32_t) inside < fill ? COLOR_ORANGE : COLOR_BLACK, PROXY_BAR_H);
+    col[0] = COLOR_WHITE;
+    col[PROXY_BAR_H - 1] = COLOR_WHITE;
+    if (inside == 0 || inside == PROXY_BAR_W - 1) memset(col, COLOR_WHITE, PROXY_BAR_H);
+  }
+  draw_screen(frame_buf);
+}
+
+// Boot splash, as on the ESP32 proxy. Shown for 5 s without blocking the loop,
+// so BLE is already advertising behind it.
+#define PROXY_SPLASH_MS 5000
+static void draw_proxy_splash(void) {
+  memset(frame_buf, COLOR_BLACK, sizeof(frame_buf));
+  print_centered(20, COLOR_WHITE, "GFSK DFU PROXY", 3);
+  print_centered(56, COLOR_WHITE, UF2_VERSION_BASE, 2);
+  print_centered(84, COLOR_WHITE, "by kasvoton", 2);
+  print_centered(104, COLOR_WHITE, "meshcore.pt", 2);
+  draw_screen(frame_buf);
+}
+
+void screen_proxy_tick(uint32_t now_ms) {
+  static gdfu_proxy_status_t shown;
+  static bool first = true;
+  static bool splash = true;
+  static uint32_t last_ms;
+  if (splash) {
+    if (first) {
+      draw_proxy_splash();
+      last_ms = now_ms;
+      first = false;
+    }
+    if ((uint32_t) (now_ms - last_ms) < PROXY_SPLASH_MS) return;
+    splash = false;
+    first = true;
+  }
+  gdfu_proxy_status_t st;
+  memset(&st, 0, sizeof(st)); // padding takes part in memcmp
+  gdfu_proxy_status(&st);
+  // The ~130 ms SPI redraw blocks the loop: never start it while a frame is on
+  // air or its ACK is due, or the ACK is missed and the chunk waits 2 s.
+  if (st.rf_busy) return;
+  st.rf_busy = false;
+  bool const dirty = first || memcmp(&st, &shown, sizeof(st)) != 0;
+  bool const streaming = st.flashing;
+  if (!screen_proxy_should_redraw(dirty, streaming && !first, last_ms, now_ms)) return;
+  first = false;
+  last_ms = now_ms;
+  shown = st;
+  draw_proxy_page(&st);
+}
+#endif
 
 #endif

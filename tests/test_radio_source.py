@@ -6,13 +6,15 @@ class RadioSourceTests(unittest.TestCase):
     def test_bootloader_hal_matches_proxy_air_framing(self) -> None:
         """Catches bootloader HAL regressing from original air format."""
         source = (Path(__file__).parents[1] / "src" / "radio" / "gdfu_radio_hal.c").read_text(encoding="utf-8")
-        # Original bootloader: whitening ON (0x01), CRC 2B (0x02), variable length (0x01)
-        self.assertIn("0x02,\n    0x01,\n  };", source)
-        # TX writes raw frame without length prefix
-        self.assertIn("for (size_t i = 0; i < len; ++i) tx_buf[2 + i] = buf[i];", source)
-        self.assertIn("cmd_write(tx_buf, len + 2)", source)
+        # Air format the ESP32 proxy expects: variable length, CRC 2B non-inverted, whitening off.
+        self.assertIn("0x01,       // variable length", source)
+        self.assertIn("0x02,       // CRC 2 bytes, non-inverted", source)
+        self.assertIn("0x01,       // whitening off", source)
+        # TX writes raw frame at FIFO[0] without a length prefix.
+        self.assertIn("tx_buf[1] = 0x00;\n  memcpy(&tx_buf[2], data, length);", source)
+        self.assertIn("gdfu_port_cmd_write(tx_buf, length + 2)", source)
         # All profiles use 187.2 kHz.
-        self.assertIn("0x12,  /* rxBw = 187.2 kHz DSB", source)
+        self.assertIn("0x12,  // rxBw = 187.2 kHz DSB", source)
 
     def test_target_applies_session_bound_tx_power_only(self) -> None:
         """Target must authenticate and validate power control before changing RF power."""
@@ -73,6 +75,12 @@ class RadioSourceTests(unittest.TestCase):
         self.assertIn('"GDFU-RF:b" GDFU_STR(GDFU_BOARD_ID) ":p" GDFU_STR(GDFU_PROFILE)', source)
         flow = source[source.index("if (frame.type == GDFU_PKT_FINISH)"):]
         self.assertLess(flow.index("bootloader_image_compatible()"), flow.index("dfu_image_activate()"))
+        self.assertIn("send_nack(&frame, GDFU_NACK_BL_INCOMPATIBLE);", flow)
+        # Only an explicit 1-byte FINISH payload may skip the marker check.
+        self.assertIn("frame.length == 1u && (frame.payload[0] & GDFU_FINISH_FORCE_BL)", flow)
+        # Force must never skip CRC validation, which also arms the SDK for activation.
+        self.assertIn("bool const valid = dfu_image_validate() == NRF_SUCCESS;", flow)
+        self.assertIn("if (valid && !force_bl && !bootloader_image_compatible())", flow)
 
     def test_gfsk_status_led_repeats_a_a_b_c_pattern(self) -> None:
         """GFSK mode signals two fast pulses, one long pulse, then 3× off."""
@@ -83,7 +91,7 @@ class RadioSourceTests(unittest.TestCase):
         self.assertIn("cycle < GFSK_LED_UNIT_MS", source)
         self.assertIn("cycle >= (2u * GFSK_LED_UNIT_MS) && cycle < (3u * GFSK_LED_UNIT_MS)", source)
         self.assertIn("cycle >= (4u * GFSK_LED_UNIT_MS) && cycle < (8u * GFSK_LED_UNIT_MS)", source)
-        self.assertIn("GFSK_DFU_ENABLED == 1", source)
+        self.assertIn("GFSK_DFU == 1", source)
 
     def test_target_beacons_every_five_seconds_while_advertising(self) -> None:
         """Advertising receive windows define beacon cadence."""
@@ -158,7 +166,7 @@ class RadioSourceTests(unittest.TestCase):
         for mk in sorted((root / "src" / "boards").glob("*/board.mk")):
             text = mk.read_text(encoding="utf-8")
             m = re.search(r"-DGDFU_BOARD_ID=(\d+)", text)
-            if "GFSK_DFU_ENABLED" in text:
+            if "GFSK_DFU_TARGET" in text:
                 self.assertIsNotNone(m, mk.parent.name)
             if m:
                 ids[mk.parent.name] = int(m.group(1))

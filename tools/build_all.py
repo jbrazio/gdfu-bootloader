@@ -16,13 +16,22 @@ build_separator = '-' * 74
 
 def build_board(target):
     board, profile = target
+    # profile None = GDFU Proxy image (runtime profile selection).
+    if profile is None:
+        flags = ["GFSK_DFU_PROXY=1"]
+        build_glob = f'_build/build-{board}-proxy-*/*.out'
+        label = f'proxy_{board}'
+    else:
+        flags = ["GFSK_DFU_TARGET=1", f"GDFU_PROFILE={profile}"]
+        build_glob = f'_build/build-{board}-gfsk-profile{profile}-*/*.out'
+        label = f'{board}_{(433, 868, 915)[profile - 1]}'
     start_time = time.monotonic()
-    make_result = subprocess.run(["make", "-j", "BOARD={}".format(board), "GFSK_DFU_ENABLED=1", f"GDFU_PROFILE={profile}", "all"],
+    make_result = subprocess.run(["make", "-j", "BOARD={}".format(board), *flags, "all"],
                                  stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT)
     if make_result.returncode == 0:
         make_result = subprocess.run(
-            ["make", f"BOARD={board}", "GFSK_DFU_ENABLED=1", f"GDFU_PROFILE={profile}", "copy-artifact"],
+            ["make", f"BOARD={board}", *flags, "copy-artifact"],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     build_duration = time.monotonic() - start_time
 
@@ -32,14 +41,14 @@ def build_board(target):
 
     if make_result.returncode == 0:
         succeeded = 1
-        out_file = glob.glob(f'_build/build-{board}-gfsk-profile{profile}-*/*.out')[0]
+        out_file = glob.glob(build_glob)[0]
         size_output = subprocess.run('size {}'.format(out_file), shell=True, stdout=subprocess.PIPE).stdout.decode(
             "utf-8")
         size_list = size_output.split('\n')[1].split('\t')
         flash_size = int(size_list[0])
         sram_size = int(size_list[1]) + int(size_list[2])
 
-    print(build_format.format(f'{board}_{(433, 868, 915)[profile - 1]}', SUCCEEDED if succeeded else FAILED, "{:.2f}s".format(build_duration), flash_size,
+    print(build_format.format(label, SUCCEEDED if succeeded else FAILED, "{:.2f}s".format(build_duration), flash_size,
                               sram_size))
 
     if make_result.returncode != 0:
@@ -57,7 +66,7 @@ if __name__ == '__main__':
     for entry in os.scandir("src/boards"):
         board_mk = Path(entry.path, "board.mk")
         # Same rule as the CI matrix grep (.github/workflows/githubci.yml)
-        if board_mk.is_file() and re.search(r"^\s*CFLAGS\s*\+=\s*-DGFSK_DFU_ENABLED=1\s*$", board_mk.read_text(), re.M):
+        if board_mk.is_file() and re.search(r"^\s*CFLAGS\s*\+=\s*-DGFSK_DFU_TARGET=1\s*$", board_mk.read_text(), re.M):
             all_boards.append(entry.name)
     all_boards.sort()
 
@@ -69,6 +78,9 @@ if __name__ == '__main__':
     total_time = time.monotonic()
 
     targets = [(board, profile) for board in all_boards for profile in (1, 2, 3)]
+    # Same rule as the CI workflow: GDFU_PROXY_BOARD = 1 in board.mk.
+    targets += [(board, None) for board in all_boards
+                if re.search(r"^\s*GDFU_PROXY_BOARD\s*=\s*1\s*$", Path("src/boards", board, "board.mk").read_text(), re.M)]
     with Pool(processes=os.cpu_count()) as pool:
         success_count = sum(pool.map(build_board, targets))
 

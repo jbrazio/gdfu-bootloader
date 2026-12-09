@@ -6,13 +6,15 @@ class RadioSourceTests(unittest.TestCase):
     def test_bootloader_hal_matches_proxy_air_framing(self) -> None:
         """Catches bootloader HAL regressing from original air format."""
         source = (Path(__file__).parents[1] / "src" / "radio" / "gdfu_radio_hal.c").read_text(encoding="utf-8")
-        # Original bootloader: whitening ON (0x01), CRC 2B (0x02), variable length (0x01)
-        self.assertIn("0x02,\n    0x01,\n  };", source)
-        # TX writes raw frame without length prefix
-        self.assertIn("for (size_t i = 0; i < len; ++i) tx_buf[2 + i] = buf[i];", source)
-        self.assertIn("cmd_write(tx_buf, len + 2)", source)
+        # Air format the ESP32 proxy expects: variable length, CRC 2B non-inverted, whitening off.
+        self.assertIn("0x01,       // variable length", source)
+        self.assertIn("0x02,       // CRC 2 bytes, non-inverted", source)
+        self.assertIn("0x01,       // whitening off", source)
+        # TX writes raw frame at FIFO[0] without a length prefix.
+        self.assertIn("tx_buf[1] = 0x00;\n  memcpy(&tx_buf[2], data, length);", source)
+        self.assertIn("gdfu_port_cmd_write(tx_buf, length + 2)", source)
         # All profiles use 187.2 kHz.
-        self.assertIn("0x12,  /* rxBw = 187.2 kHz DSB", source)
+        self.assertIn("0x12,  // rxBw = 187.2 kHz DSB", source)
 
     def test_target_applies_session_bound_tx_power_only(self) -> None:
         """Target must authenticate and validate power control before changing RF power."""

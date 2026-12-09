@@ -2,20 +2,17 @@
 
 All notable changes to this project are documented in this file. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release versions use `YYYY.M.K` (candidates `YYYY.M.K-rcN`) and are maintained manually in `VERSION`.
 
-## [Unreleased]
+## [2026.12.1] - 2026-12-09
 
 ### Added
 
 - GDFU Proxy bootloader (`GFSK_DFU_PROXY=1`): the board advertises as `GFSK DFU PROXY` and updates nearby GFSK targets from the mobile app, with no ESP32 in between. Hold the DFU button at reset to enter it; a plain reset runs the installed application. One image per board, `proxy_<board>-<version>`; the app picks the 433, 868 or 915 MHz profile. Serial USB DFU still updates the board itself. The proxy has no file storage and no UF2 drive. Boards with a screen show the proxy state, selected target, frequency, queue depth and update progress.
+- Bootloader downgrades over GFSK, for example back to OTAFIX. The proxy sets a force bit in `FINISH` after the user confirms. The target then has no radio DFU until you flash a GFSK bootloader over USB or SWD.
 
 ### Changed
 
 - The target now refuses a bootloader that is not a GFSK build for its board and band with code 15 at `FINISH`. It used the generic metadata code 8 before.
 - The GFSK target build flag is now `GFSK_DFU_TARGET=1`. `GFSK_DFU_ENABLED` is rejected with a message naming the replacement. Artifacts and radio behaviour are unchanged.
-
-### Added
-
-- Bootloader downgrades over GFSK, for example back to OTAFIX. The proxy sets a force bit in `FINISH` after the user confirms. The target then has no radio DFU until you flash a GFSK bootloader over USB or SWD.
 
 ## [2026.11.3] - 2026-11-29
 

@@ -26,7 +26,7 @@ class RadioSourceTests(unittest.TestCase):
             "gdfu_tx_power_valid(frame.payload[0])",
             "gdfu_radio_set_tx_power(frame.payload[0])",
             "gdfu_radio_set_tx_power(GDFU_DEFAULT_TX_POWER_DBM)",
-            "session_idle_ticks",
+            "last_session_activity_ms",
         ):
             self.assertIn(token, transport)
         self.assertIn("int gdfu_radio_set_tx_power(uint8_t dbm)", hal)

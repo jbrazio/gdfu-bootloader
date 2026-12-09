@@ -40,6 +40,14 @@ static volatile bool s_spi_done = false;
 static bool s_spi_inited = false;
 static uint8_t s_spi_rx_buf[258];
 
+// Keep existing boards' radio wiring unless the board explicitly opts out.
+#ifndef SX1262_DIO2_AS_RF_SWITCH
+#define SX1262_DIO2_AS_RF_SWITCH 1
+#endif
+#ifndef SX1262_DIO3_AS_TCXO
+#define SX1262_DIO3_AS_TCXO 1
+#endif
+
 static void spim_event_handler(nrfx_spim_evt_t const *p_event, void *p_context)
 {
   (void)p_context;
@@ -132,27 +140,40 @@ static int cmd_read(const uint8_t *wbuf, uint16_t wlen, uint8_t *rbuf, uint16_t 
 }
 
 /* Optional front-end pins; boards without them (T114) compile to nothing. */
-static void front_end_rx(bool on)
+typedef enum { FRONT_END_OFF, FRONT_END_RX, FRONT_END_TX } front_end_mode_t;
+
+static void front_end_set(front_end_mode_t mode)
 {
-#ifdef SX1262_RXEN_PIN
-  nrf_gpio_pin_write(SX1262_RXEN_PIN, on);
-#else
-  (void) on;
+  // Break before make: never enable TX and RX simultaneously.
+#ifdef SX1262_TXEN_PIN
+  nrf_gpio_pin_clear(SX1262_TXEN_PIN);
 #endif
+#ifdef SX1262_RXEN_PIN
+  nrf_gpio_pin_clear(SX1262_RXEN_PIN);
+  if (mode == FRONT_END_RX) nrf_gpio_pin_set(SX1262_RXEN_PIN);
+#endif
+#ifdef SX1262_TXEN_PIN
+  if (mode == FRONT_END_TX) nrf_gpio_pin_set(SX1262_TXEN_PIN);
+#endif
+  (void) mode;
 }
 
 int gdfu_radio_init(void)
 {
   if (!s_spi_inited)
   {
-#ifdef SX1262_POWER_EN_PIN
-    nrf_gpio_cfg_output(SX1262_POWER_EN_PIN);
-    nrf_gpio_pin_set(SX1262_POWER_EN_PIN);
-    nrf_delay_ms(10);
+#ifdef SX1262_TXEN_PIN
+    nrf_gpio_pin_clear(SX1262_TXEN_PIN);
+    nrf_gpio_cfg_output(SX1262_TXEN_PIN);
 #endif
 #ifdef SX1262_RXEN_PIN
-    nrf_gpio_cfg_output(SX1262_RXEN_PIN);
     nrf_gpio_pin_clear(SX1262_RXEN_PIN);
+    nrf_gpio_cfg_output(SX1262_RXEN_PIN);
+#endif
+#ifdef SX1262_POWER_EN_PIN
+    nrf_gpio_pin_set(SX1262_POWER_EN_PIN);
+    nrf_gpio_cfg_output(SX1262_POWER_EN_PIN);
+    nrf_delay_ms(10);
 #endif
     nrf_gpio_cfg_output(SX1262_CS_PIN);
     nrf_gpio_pin_set(SX1262_CS_PIN);
@@ -179,6 +200,7 @@ int gdfu_radio_init(void)
     s_spi_inited = true;
   }
 
+  front_end_set(FRONT_END_OFF);
   nrf_gpio_pin_clear(SX1262_RESET_PIN);
   nrf_delay_ms(2);
   nrf_gpio_pin_set(SX1262_RESET_PIN);
@@ -187,10 +209,12 @@ int gdfu_radio_init(void)
   uint8_t standby[2] = { SX1262_SET_STANDBY, 0x00 };
   if (cmd_write(standby, sizeof(standby)) != 0) return -1;
 
+#if SX1262_DIO3_AS_TCXO
   uint8_t tcxo[5] = { SX1262_SET_DIO3_AS_TCXO, 0x02, 0x00, 0x01, 0x40 };
   if (cmd_write(tcxo, sizeof(tcxo)) != 0) return -1;
+#endif
 
-  uint8_t rfsw[2] = { SX1262_SET_DIO2_AS_RF_SWITCH, 0x01 };
+  uint8_t rfsw[2] = { SX1262_SET_DIO2_AS_RF_SWITCH, SX1262_DIO2_AS_RF_SWITCH };
   if (cmd_write(rfsw, sizeof(rfsw)) != 0) return -1;
 
   uint8_t cal[2] = { SX1262_CALIBRATE, 0x7F };
@@ -295,6 +319,7 @@ int gdfu_radio_set_tx_power(uint8_t dbm)
 
 int gdfu_radio_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
 {
+  front_end_set(FRONT_END_OFF);
   if (len > 255) return -1;
 
   uint8_t standby[2] = { SX1262_SET_STANDBY, 0x00 };
@@ -322,9 +347,13 @@ int gdfu_radio_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
   for (size_t i = 0; i < len; ++i) tx_buf[2 + i] = buf[i];
   if (cmd_write(tx_buf, len + 2) != 0) return -1;
 
-  front_end_rx(false);
+  front_end_set(FRONT_END_TX);
   uint8_t tx_cmd[4] = { SX1262_SET_TX, 0x00, 0x00, 0x00 };
-  if (cmd_write(tx_cmd, sizeof(tx_cmd)) != 0) return -1;
+  if (cmd_write(tx_cmd, sizeof(tx_cmd)) != 0)
+  {
+    front_end_set(FRONT_END_OFF);
+    return -1;
+  }
 
   while (timeout_ms > 0)
   {
@@ -332,17 +361,20 @@ int gdfu_radio_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
     {
       cmd_write(clr, sizeof(clr));
       cmd_write(standby, sizeof(standby));
+      front_end_set(FRONT_END_OFF);
       return 0;
     }
     nrf_delay_ms(1);
     timeout_ms--;
   }
   cmd_write(standby, sizeof(standby));
+  front_end_set(FRONT_END_OFF);
   return -1;
 }
 
 int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_ms)
 {
+  front_end_set(FRONT_END_OFF);
   uint8_t standby[2] = { SX1262_SET_STANDBY, 0x00 };
   cmd_write(standby, sizeof(standby));
 
@@ -362,9 +394,13 @@ int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_
   uint8_t clr[3] = { SX1262_CLEAR_IRQ_STATUS, 0xFF, 0xFF };
   cmd_write(clr, sizeof(clr));
 
-  front_end_rx(true);
+  front_end_set(FRONT_END_RX);
   uint8_t rx_cmd[4] = { SX1262_SET_RX, 0xFF, 0xFF, 0xFF };
-  if (cmd_write(rx_cmd, sizeof(rx_cmd)) != 0) return -1;
+  if (cmd_write(rx_cmd, sizeof(rx_cmd)) != 0)
+  {
+    front_end_set(FRONT_END_OFF);
+    return -1;
+  }
 
   while (timeout_ms > 0)
   {
@@ -377,6 +413,7 @@ int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_
       if (cmd_read(rcmd, sizeof(rcmd), rsp, sizeof(rsp)) != 0)
       {
         cmd_write(standby, sizeof(standby));
+        front_end_set(FRONT_END_OFF);
         return -1;
       }
       uint8_t plen = rsp[1];
@@ -384,6 +421,7 @@ int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_
       if (plen == 0 || plen > cap)
       {
         cmd_write(standby, sizeof(standby));
+        front_end_set(FRONT_END_OFF);
         return -1;
       }
 
@@ -391,17 +429,20 @@ int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_
       if (cmd_read(rbuf_cmd, sizeof(rbuf_cmd), s_spi_rx_buf, plen + 1) != 0)
       {
         cmd_write(standby, sizeof(standby));
+        front_end_set(FRONT_END_OFF);
         return -1;
       }
       memcpy(buf, &s_spi_rx_buf[1], plen);
       *out_len = plen;
       cmd_write(standby, sizeof(standby));
+      front_end_set(FRONT_END_OFF);
       return 0;
     }
     nrf_delay_ms(1);
     timeout_ms--;
   }
   cmd_write(standby, sizeof(standby));
+  front_end_set(FRONT_END_OFF);
   return -1;
 }
 
@@ -412,7 +453,7 @@ void gdfu_radio_recover(void)
 
 void gdfu_radio_sleep(void)
 {
-  front_end_rx(false);
+  front_end_set(FRONT_END_OFF);
   uint8_t standby[2] = { SX1262_SET_STANDBY, 0x00 };
   cmd_write(standby, sizeof(standby));
 }

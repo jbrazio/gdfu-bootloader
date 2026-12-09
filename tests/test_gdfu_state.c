@@ -36,5 +36,16 @@ int main(void)
   gdfu_session_recover(&session);
   assert(session.state == GDFU_STATE_IDLE);
   assert(session.confirmed_offset == 0u);
+  // Hundreds of short receive returns do not consume a 30-second window.
+  for (uint32_t elapsed = 0; elapsed < 1000; ++elapsed)
+    assert(!gdfu_session_idle_expired(100u + elapsed, 100u));
+  assert(!gdfu_session_idle_expired(30099u, 100u));
+  assert(gdfu_session_idle_expired(30100u, 100u));
+  // Resetting the last-activity timestamp starts a fresh window.
+  assert(!gdfu_session_idle_expired(30100u, 30000u));
+  // The clock may wrap while a session is idle.
+  uint32_t const near_wrap = UINT32_MAX - 100u;
+  assert(!gdfu_session_idle_expired(near_wrap + 29999u, near_wrap));
+  assert(gdfu_session_idle_expired(near_wrap + 30000u, near_wrap));
   return 0;
 }

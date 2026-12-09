@@ -43,6 +43,7 @@ It is a fork of [OTAFIX](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTA
 - Hardware-tested with GFSK: `heltec_t114`.
 - Build-tested with GFSK: `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble`, `xiao_nrf52840_ble_sense`.
 - Other boards build stock BLE/USB DFU with `GFSK_DFU_ENABLED=0`; see [board definitions](src/boards/).
+- Experimental custom wiring: [`nicenano_dx_lr30`](src/boards/nicenano_dx_lr30/README.md), nice!nano/TENSTAR nRF52840 with DX-LR30, separate TXEN/RXEN and ExtraFS reservation. Hardware validation is pending.
 
 GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. Optional `SX1262_RXEN_PIN` and `SX1262_POWER_EN_PIN` support board-specific radio front ends. A successful build does not confirm that the board has a radio or that DFU works on the hardware.
 

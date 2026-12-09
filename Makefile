@@ -68,7 +68,7 @@ GDFU_PROFILE ?= 1
 GDFU_FREQUENCY = $(word $(GDFU_PROFILE),433 868 915)
 ifeq ($(GFSK_DFU_PROXY),1)
 # The proxy selects its profile at runtime: one image per board.
-OUT_NAME = proxy_$(BOARD)-$(BUILD_VERSION)
+OUT_NAME = proxy-$(BOARD)-$(BUILD_VERSION)
 else
 OUT_NAME = $(BOARD)_bootloader-$(BUILD_VERSION)$(if $(filter 1,$(GFSK_DFU_TARGET)),_$(GDFU_FREQUENCY))
 endif

@@ -205,3 +205,6 @@ jobs:
           _bin/*_bootloader-*.zip
           _bin/*_bootloader-*.hex
           _bin/update-*_bootloader-*.uf2
+          _bin/proxy-*.zip
+          _bin/proxy-*.hex
+          _bin/update-proxy-*.uf2

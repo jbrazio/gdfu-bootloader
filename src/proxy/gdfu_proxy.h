@@ -49,6 +49,8 @@ typedef struct
   uint16_t error_count;
   uint32_t confirmed_bytes;
   uint32_t total_bytes;
+  bool flashing;       // session streaming, whatever the queue depth
+  bool rf_busy;        // frame on air or ACK window open; don't block the CPU
 } gdfu_proxy_status_t;
 
 void gdfu_proxy_start(void);

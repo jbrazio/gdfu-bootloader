@@ -480,6 +480,27 @@ static void test_config_write_during_session_is_busy(void)
   assert(s_configure_calls == calls && s_power == 10);
 }
 
+static void test_status_reports_flashing_and_rf_busy(void)
+{
+  reset_all();
+  bring_up_streaming(8 * 192);
+  uint8_t chunk[192] = {0};
+  for (int i = 0; i < 8; ++i) gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+  gdfu_proxy_status_t st;
+  gdfu_proxy_status(&st);
+  assert(st.status == GDFU_PROXY_STATUS_BUSY && st.flashing); // full queue is still flashing
+  assert(!st.rf_busy);
+  gdfu_proxy_poll(++now); // DATA goes on air
+  gdfu_proxy_status(&st);
+  assert(st.rf_busy); // screen must not block the ACK window
+  finish_tx();
+  gdfu_proxy_status(&st);
+  assert(st.rf_busy); // waiting for the ACK
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, last_tx().session_id, last_tx().sequence, 192, NULL, 0);
+  gdfu_proxy_status(&st);
+  assert(!st.rf_busy && st.flashing);
+}
+
 static void test_clock_wrap_keeps_timeouts_working(void)
 {
   reset_all();
@@ -507,6 +528,7 @@ int main(void)
   test_session_expiry_during_streaming();
   test_config_write_during_session_is_busy();
   test_clock_wrap_keeps_timeouts_working();
+  test_status_reports_flashing_and_rf_busy();
   puts("gdfu_proxy ok");
   return 0;
 }

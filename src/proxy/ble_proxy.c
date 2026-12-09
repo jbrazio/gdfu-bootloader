@@ -20,7 +20,7 @@
 #define PROXY_ATT_MTU 247
 #define PROXY_CONN_CFG_TAG 1    // BLE_CONN_CFG_HIGH_BANDWIDTH in main.c
 
-// 7e4c2a10-8b31-4f9d-a600-0000xxxx0000 little-endian; bytes 12..13 carry the 16-bit id.
+// Protocol IDs occupy bytes 0 and 1; SoftDevice substitutes bytes 12 and 13.
 static const ble_uuid128_t s_base_uuid = {
   { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xa6, 0x9d, 0x4f, 0x31, 0x8b, 0x10, 0x2a, 0x4c, 0x7e }
 };
@@ -54,6 +54,16 @@ static uint8_t s_adv_handle = BLE_GAP_ADV_SET_HANDLE_NOT_SET;
 static bool s_advertising;
 static uint8_t s_adv_buf[BLE_GAP_ADV_SET_DATA_SIZE_MAX];
 static uint8_t s_value_buf[GDFU_PROXY_DISCOVERY_MAX_LEN];
+
+static ble_uuid_t proxy_uuid(uint16_t id)
+{
+  ble_uuid128_t base = s_base_uuid;
+  base.uuid128[0] = (uint8_t) id;
+  base.uuid128[1] = (uint8_t)(id >> 8);
+  ble_uuid_t uuid = { .uuid = 0x2a10 };
+  APP_ERROR_CHECK(sd_ble_uuid_vs_add(&base, &uuid.type));
+  return uuid;
+}
 
 static char_def_t *find_char(uint16_t id)
 {
@@ -93,7 +103,7 @@ static void add_characteristic(char_def_t *c)
   ble_gatts_char_md_t char_md;
   ble_gatts_attr_md_t cccd_md, attr_md;
   ble_gatts_attr_t attr;
-  ble_uuid_t uuid = { .uuid = c->id, .type = s_uuid_type };
+  ble_uuid_t uuid = proxy_uuid(c->id);
 
   memset(&char_md, 0, sizeof(char_md));
   memset(&attr_md, 0, sizeof(attr_md));
@@ -118,7 +128,8 @@ static void add_characteristic(char_def_t *c)
   else BLE_GAP_CONN_SEC_MODE_SET_NO_ACCESS(&attr_md.write_perm);
   attr_md.vloc = BLE_GATTS_VLOC_STACK;
   attr_md.vlen = 1;
-  attr_md.wr_auth = 0; // writes land in the table, then BLE_GATTS_EVT_WRITE hands them to the core
+  attr_md.wr_auth = c->read && c->write;
+  attr_md.rd_auth = c->read;
 
   uint8_t init[1] = { 0 };
   attr.p_uuid = &uuid;
@@ -144,7 +155,7 @@ static void advertising_start(void)
   uint8_t flags = BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE;
   uint8_t uuid128[16];
   uint8_t ulen;
-  ble_uuid_t service_uuid = { .uuid = 0x0000, .type = s_uuid_type };
+  ble_uuid_t service_uuid = { .uuid = 0x2a10, .type = s_uuid_type };
   sd_ble_uuid_encode(&service_uuid, &ulen, uuid128);
 
   uint8_t *p = s_adv_buf;
@@ -191,7 +202,7 @@ uint32_t ble_proxy_init(void)
   APP_ERROR_CHECK(sd_ble_gap_ppcp_set(&conn_params));
 
   APP_ERROR_CHECK(sd_ble_uuid_vs_add(&s_base_uuid, &s_uuid_type));
-  ble_uuid_t service_uuid = { .uuid = 0x0000, .type = s_uuid_type };
+  ble_uuid_t service_uuid = { .uuid = 0x2a10, .type = s_uuid_type };
   APP_ERROR_CHECK(sd_ble_gatts_service_add(BLE_GATTS_SRVC_TYPE_PRIMARY, &service_uuid, &s_service_handle));
   for (size_t i = 0; i < CHAR_COUNT; ++i) add_characteristic(&s_chars[i]);
 
@@ -283,6 +294,41 @@ void ble_evt_dispatch(ble_evt_t *evt)
     case BLE_GATTS_EVT_SYS_ATTR_MISSING:
       sd_ble_gatts_sys_attr_set(s_conn_handle, NULL, 0, 0);
       break;
+
+    case BLE_GATTS_EVT_RW_AUTHORIZE_REQUEST:
+    {
+      ble_gatts_evt_rw_authorize_request_t const *request = &evt->evt.gatts_evt.params.authorize_request;
+      if (request->type == BLE_GATTS_AUTHORIZE_TYPE_READ)
+      {
+        char_def_t *c = find_by_handle(request->request.read.handle);
+        ble_gatts_rw_authorize_reply_params_t reply = { .type = BLE_GATTS_AUTHORIZE_TYPE_READ };
+        reply.params.read.gatt_status = BLE_GATT_STATUS_ATTERR_READ_NOT_PERMITTED;
+        if (c != NULL && c->read)
+        {
+          reply.params.read.gatt_status = BLE_GATT_STATUS_SUCCESS;
+          reply.params.read.update = 1;
+          reply.params.read.len = (uint16_t) gdfu_proxy_read(c->id, s_value_buf, sizeof(s_value_buf));
+          reply.params.read.p_data = s_value_buf;
+        }
+        APP_ERROR_CHECK(sd_ble_gatts_rw_authorize_reply(s_conn_handle, &reply));
+        break;
+      }
+      if (request->type != BLE_GATTS_AUTHORIZE_TYPE_WRITE) break;
+      ble_gatts_evt_write_t const *w = &request->request.write;
+      char_def_t *c = find_by_handle(w->handle);
+      ble_gatts_rw_authorize_reply_params_t reply = { .type = BLE_GATTS_AUTHORIZE_TYPE_WRITE };
+      reply.params.write.gatt_status = BLE_GATT_STATUS_ATTERR_REQUEST_NOT_SUPPORTED;
+      if (c != NULL && w->op == BLE_GATTS_OP_WRITE_REQ && w->offset == 0)
+      {
+        gdfu_proxy_write(c->id, w->data, w->len);
+        reply.params.write.gatt_status = BLE_GATT_STATUS_SUCCESS;
+        reply.params.write.update = 1;
+        reply.params.write.len = (uint16_t) gdfu_proxy_read(c->id, s_value_buf, sizeof(s_value_buf));
+        reply.params.write.p_data = s_value_buf;
+      }
+      APP_ERROR_CHECK(sd_ble_gatts_rw_authorize_reply(s_conn_handle, &reply));
+      break;
+    }
 
     case BLE_GATTS_EVT_WRITE:
     {

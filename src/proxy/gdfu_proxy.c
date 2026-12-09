@@ -819,4 +819,6 @@ void gdfu_proxy_status(gdfu_proxy_status_t *st)
   st->error_count = s_error_count;
   st->confirmed_bytes = s_confirmed;
   st->total_bytes = s_total;
+  st->flashing = s_state.phase == GDFU_PROXY_STREAMING;
+  st->rf_busy = s_op_kind != OP_NONE;
 }

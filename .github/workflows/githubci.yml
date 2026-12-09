@@ -121,6 +121,15 @@ jobs:
           make "${args[@]}" "GDFU_PROFILE=$profile" all
           make "${args[@]}" "GDFU_PROFILE=$profile" copy-artifact
         done
+        # GDFU Proxy image: one per board, profile chosen at runtime by the app.
+        if grep -qxE '[[:space:]]*GDFU_PROXY_BOARD[[:space:]]*=[[:space:]]*1[[:space:]]*' "src/boards/$BOARD/board.mk"; then
+          pargs=("BOARD=$BOARD" "GFSK_DFU_PROXY=1")
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            pargs+=("BUILD_VERSION=$RELEASE_VERSION")
+          fi
+          make "${pargs[@]}" all
+          make "${pargs[@]}" copy-artifact
+        fi
 
     - uses: actions/upload-artifact@v7
       with:

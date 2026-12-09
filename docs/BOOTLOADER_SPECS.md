@@ -9,6 +9,10 @@ Implementation boundary of the GFSK DFU bootloader on the target. Wire framing a
 - A received bootloader must contain the marker `GDFU-RF:b<GDFU_BOARD_ID>:p<GDFU_PROFILE>` of the running build. Only GFSK builds link the transport that carries it, so a stock BLE bootloader, another board or the other RF profile is NACKed 15 at `FINISH` and nothing is activated, unless `FINISH` carries the force bit for a deliberate downgrade.
 - Single bank: the new image overwrites the running application in place. An interrupted update leaves no valid application; there is no rollback. Recovery is a fresh update from byte zero.
 
+## GDFU Proxy bootloader
+
+`GFSK_DFU_PROXY=1` replaces the target receive path with the proxy sender (`src/proxy/`). Entry rules are the DFU-mode ones below; the DFU button is the intended trigger. The proxy runs from `main.c` (`proxy_run`), never through the DFU engine, so it cannot write the application region. BLE: S140 peripheral named `GFSK DFU PROXY`, characteristics `0001`–`0032` of `gdfu-proxy/docs/PROTOCOL_BLE.md`, MTU 247; the file group `0040`–`0043` is absent. RF: profile and TX power come from `RADIO_CONFIG`/`TX_POWER` writes (boot: profile 1, 10 dBm, not persisted), rejected with `BUSY` during a session. Timings match the ESP32 proxy (START 15 s, SET_TX_POWER 10 s, DATA 2 s, FINISH 2 s per attempt, five attempts, 200 ms START backoff, 8-chunk queue, 15 s discovery TTL, 1 s discovery republish). Exit is a reset. The image drops the UF2 drive to fit 38 KB; CDC serial DFU remains for double reset and the `0x4E` magic. Host tests: `tests/test_gdfu_proxy.c`, `tests/test_gdfu_proxy_state.c`, `tests/test_gdfu_radio_hal.c`, `tests/test_screen_proxy.c`.
+
 ## Profile selection
 
 The RF profile is compile-time: `GDFU_PROFILE=1` (433.175 MHz) `GDFU_PROFILE=2` (864.100 MHz) or `GDFU_PROFILE=3` (915.000 MHz). One profile per build; `gdfu_config.h` maps it to `GDFU_FREQUENCY_HZ` and rejects any other value at compile time. A `START` whose header profile differs from the compiled profile is refused. Radio framing for all profiles: [GDFU RF protocol](PROTOCOL_DFU_GFSK.md).
@@ -70,12 +74,14 @@ make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_TARGET=1 GDFU_PROFILE=1 elf
 make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_TARGET=1 GDFU_PROFILE=2 elf
 make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_TARGET=1 GDFU_PROFILE=3 elf
 
+# GDFU Proxy bootloader (one image, profile chosen by the app)
+make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_PROXY=1 elf
 # Stock OTAFIX BLE/USB DFU (default; explicit 0 is equivalent)
 make -C bootloader -B BOARD=heltec_t114 elf
 make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_TARGET=0 elf
 ```
 
-Needs `gcc-arm-none-eabi`. Outputs under `_build/build-heltec_t114-profile<N>/`: `heltec_t114_bootloader-<git>.out` and `.hex`, `..._nosd.hex`, `update-..._nosd.uf2`, and the merged SoftDevice image `..._s140_6.1.1.hex` / `.zip` (MBR 2.4.1; the ZIP is built with adafruit-nrfutil, `--dev-type 0x0052 --dev-revision 52840`). CI builds both GFSK profiles and default BLE; it never flashes hardware.
+Needs `gcc-arm-none-eabi`. Outputs under `_build/build-heltec_t114-profile<N>/`: `heltec_t114_bootloader-<git>.out` and `.hex`, `..._nosd.hex`, `update-..._nosd.uf2`, and the merged SoftDevice image `..._s140_6.1.1.hex` / `.zip` (MBR 2.4.1; the ZIP is built with adafruit-nrfutil, `--dev-type 0x0052 --dev-revision 52840`). CI builds the three GFSK profiles and the proxy image for `heltec_t114`; it never flashes hardware.
 
 ## Source and test ownership
 

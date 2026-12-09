@@ -408,6 +408,12 @@ static uint32_t ble_stack_init(void) {
   uint32_t ram_start = (uint32_t) __data_start__;
 
   ble_cfg_t blecfg;
+#if defined(GFSK_DFU_PROXY) && (GFSK_DFU_PROXY == 1)
+  varclr(&blecfg);
+  blecfg.common_cfg.vs_uuid_cfg.vs_uuid_count = 9;
+  APP_ERROR_CHECK(sd_ble_cfg_set(BLE_COMMON_CFG_VS_UUID, &blecfg, ram_start));
+#endif
+
 
   // Configure the maximum number of connections.
   varclr(&blecfg);

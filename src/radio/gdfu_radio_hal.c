@@ -39,8 +39,8 @@ static uint8_t s_profile = GDFU_PROFILE;
 static uint8_t s_tx_power = GDFU_DEFAULT_TX_POWER_DBM;
 static uint8_t s_rx_buf[258];
 
-static const uint8_t s_standby[2] = { SX1262_SET_STANDBY, 0x00 };
-static const uint8_t s_clear_irq[3] = { SX1262_CLEAR_IRQ_STATUS, 0xFF, 0xFF };
+static uint8_t s_standby[2] = { SX1262_SET_STANDBY, 0x00 };
+static uint8_t s_clear_irq[3] = { SX1262_CLEAR_IRQ_STATUS, 0xFF, 0xFF };
 
 static int set_packet_params(uint8_t payload_len)
 {

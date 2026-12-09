@@ -75,3 +75,15 @@ assert jobs["build"]["if"] == "github.event_name == 'pull_request' || needs.set-
 assert jobs["release"]["if"] == "needs.set-matrix.outputs.publish == 'true'"
 assert jobs["release"]["env"]["RELEASE_TAG"] == "v${{ needs.set-matrix.outputs.version }}"
 print(f"PASS: CI selects {len(boards)} GDFU boards and enables GDFU builds")
+
+# Proxy image: one build per opted-in board (GDFU_PROXY_BOARD = 1 in board.mk), no profile loop.
+proxy_boards = sorted(
+    mk.parent.name
+    for mk in (root / "src/boards").glob("*/board.mk")
+    if re.search(r"^\s*GDFU_PROXY_BOARD\s*=\s*1\s*$", mk.read_text(), re.M)
+)
+assert proxy_boards == ["heltec_t114"], proxy_boards
+assert 'if grep -qxE' in workflow and 'GDFU_PROXY_BOARD' in workflow, "build job must detect proxy boards"
+assert 'pargs=("BOARD=$BOARD" "GFSK_DFU_PROXY=1")' in workflow
+assert "GFSK_DFU_PROXY=1" in (root / "tools/build_all.py").read_text()
+print("PASS: CI builds the proxy image for", proxy_boards)

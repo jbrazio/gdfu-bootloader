@@ -44,7 +44,12 @@ typedef enum
   GDFU_NACK_FLASH = 11,     // flash failure
   GDFU_NACK_RADIO = 13,     // radio transport failure
   GDFU_NACK_BUSY = 14,      // session still open; clears after GDFU_SESSION_TIMEOUT_MS
+  GDFU_NACK_BL_INCOMPATIBLE = 15, // bootloader image lacks this build's GFSK marker
 } gdfu_nack_code_t;
+
+// Optional 1-byte FINISH payload bit: activate a bootloader without the GFSK
+// marker (e.g. a stock BLE/OTAFIX downgrade). The target loses radio DFU.
+#define GDFU_FINISH_FORCE_BL 0x01u
 
 typedef struct
 {

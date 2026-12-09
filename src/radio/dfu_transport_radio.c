@@ -450,10 +450,12 @@ uint32_t dfu_transport_radio_update_start(void)
 
     if (frame.type == GDFU_PKT_FINISH)
     {
-      if (dfu_image_validate() == NRF_SUCCESS && !bootloader_image_compatible())
+      bool const force_bl = frame.length == 1u && (frame.payload[0] & GDFU_FINISH_FORCE_BL);
+      if (!force_bl && dfu_image_validate() == NRF_SUCCESS && !bootloader_image_compatible())
       {
         // CRC is fine, but the image would cost this target its radio DFU.
-        send_nack(&frame, GDFU_NACK_IMAGE_META);
+        // The proxy may override with GDFU_FINISH_FORCE_BL (user-confirmed downgrade).
+        send_nack(&frame, GDFU_NACK_BL_INCOMPATIBLE);
         recover_session();
       }
       else if (dfu_image_activate() == NRF_SUCCESS)

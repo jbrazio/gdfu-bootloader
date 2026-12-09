@@ -73,6 +73,9 @@ class RadioSourceTests(unittest.TestCase):
         self.assertIn('"GDFU-RF:b" GDFU_STR(GDFU_BOARD_ID) ":p" GDFU_STR(GDFU_PROFILE)', source)
         flow = source[source.index("if (frame.type == GDFU_PKT_FINISH)"):]
         self.assertLess(flow.index("bootloader_image_compatible()"), flow.index("dfu_image_activate()"))
+        self.assertIn("send_nack(&frame, GDFU_NACK_BL_INCOMPATIBLE);", flow)
+        # Only an explicit 1-byte FINISH payload may skip the marker check.
+        self.assertIn("frame.length == 1u && (frame.payload[0] & GDFU_FINISH_FORCE_BL)", flow)
 
     def test_gfsk_status_led_repeats_a_a_b_c_pattern(self) -> None:
         """GFSK mode signals two fast pulses, one long pulse, then 3× off."""

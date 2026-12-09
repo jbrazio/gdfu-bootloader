@@ -70,7 +70,7 @@ BLE and RF are unauthenticated. CRC32, CRC16, target IDs and session IDs provide
 
 ## Evidence and scope limits
 
-- SoftDevice/bootloader updates over GFSK are validated on a T114 with s140 6.1.1. The target accepts a bootloader only if it contains `GDFU-RF:b<board>:p<profile>` for the running board and RF profile. It NACKs a stock BLE build or the other band at `FINISH`, before activation. The marker checks compatibility. It is not a signature.
+- SoftDevice/bootloader updates over GFSK are validated on a T114 with s140 6.1.1. The target accepts a bootloader only if it contains `GDFU-RF:b<board>:p<profile>` for the running board and RF profile. It NACKs a stock BLE build or the other band at `FINISH` with code 15, before activation, unless `FINISH` sets the force bit. The marker checks compatibility. It is not a signature.
 - After a SoftDevice/bootloader update the target has no application and stays in GFSK DFU until one is flashed.
 - 433.175 MHz is live-validated. 864.100 MHz builds and is selectable but lacks equivalent end-to-end or regulatory evidence.
 - Not externally validated: multiple nearby targets, Android handset, RF/regulatory measurement.

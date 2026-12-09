@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Added
 
-- GDFU Proxy bootloader (`GFSK_DFU_PROXY=1`): the board advertises as `GFSK DFU PROXY` and updates nearby GFSK targets from the mobile app, with no ESP32 in between. Hold the DFU button at reset to enter it; a plain reset runs the installed application. One image per board, `proxy_<board>-<version>`; the app picks the 433, 868 or 915 MHz profile. Serial USB DFU still updates the board itself. The proxy has no file storage and no UF2 drive.
+- GDFU Proxy bootloader (`GFSK_DFU_PROXY=1`): the board advertises as `GFSK DFU PROXY` and updates nearby GFSK targets from the mobile app, with no ESP32 in between. Hold the DFU button at reset to enter it; a plain reset runs the installed application. One image per board, `proxy_<board>-<version>`; the app picks the 433, 868 or 915 MHz profile. Serial USB DFU still updates the board itself. The proxy has no file storage and no UF2 drive. Boards with a screen show the proxy state, selected target, frequency, queue depth and update progress.
 
 ### Changed
 

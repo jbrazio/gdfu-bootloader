@@ -242,12 +242,10 @@ else
 # pinconfig is required for 840 for CF2
 C_SRC += src/boards/$(BOARD)/pinconfig.c
 
-# USB Application ( MSC + UF2 )
+# USB Application ( CDC serial DFU, plus MSC + UF2 drive unless the proxy build )
 C_SRC += \
-	src/usb/msc_uf2.c \
 	src/usb/usb_desc.c \
-	src/usb/usb.c \
-	src/usb/uf2/ghostfat.c
+	src/usb/usb.c
 
 # TinyUSB stack
 C_SRC += \
@@ -256,8 +254,17 @@ C_SRC += \
 	$(TUSB_PATH)/device/usbd.c \
 	$(TUSB_PATH)/device/usbd_control.c \
 	$(TUSB_PATH)/class/cdc/cdc_device.c \
-	$(TUSB_PATH)/class/msc/msc_device.c \
 	$(TUSB_PATH)/tusb.c
+
+# The proxy image has no room for the UF2 drive; USB serial DFU stays.
+ifeq ($(GFSK_DFU_PROXY),1)
+CFLAGS += -DUSB_MSC_UF2=0
+else
+C_SRC += \
+	src/usb/msc_uf2.c \
+	src/usb/uf2/ghostfat.c \
+	$(TUSB_PATH)/class/msc/msc_device.c
+endif
 
 endif
 

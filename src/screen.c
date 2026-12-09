@@ -318,4 +318,21 @@ void screen_draw_ble(void) {
   draw_screen(frame_buf);
 }
 
+#if defined(GFSK_DFU_PROXY) && (GFSK_DFU_PROXY == 1)
+void screen_proxy_tick(uint32_t now_ms) {
+  (void) now_ms;
+  static bool drawn = false;
+  if (drawn) return;
+  drawn = true;
+  drawBar(SCREEN_BAR1_Y, SCREEN_BAR1_H, COLOR_GREEN);
+  drawBar(SCREEN_BAR2_Y, SCREEN_BAR2_H, COLOR_BLUE);
+  drawBar(SCREEN_BAR3_Y, SCREEN_BAR3_H, COLOR_ORANGE);
+  print_centered(DISPLAY_TITLE_Y, COLOR_WHITE, DISPLAY_TITLE, FONT_SIZE_LARGE);
+  print_centered(UF2_VERSION_BASE_Y, COLOR_PURPLE, UF2_VERSION_BASE, 1);
+  print_centered(BLE_OTA_Y, COLOR_WHITE, "GDFU PROXY", FONT_SIZE_LARGE);
+  print_centered(BANNER_TEXT_Y, COLOR_WHITE, BANNER_TEXT, 1);
+  draw_screen(frame_buf);
+}
+#endif
+
 #endif

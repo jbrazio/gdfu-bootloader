@@ -78,6 +78,19 @@ class BootloaderMakeTests(unittest.TestCase):
         self.assertNotIn("ble_dfu.c", output)
         self.assertNotIn("dfu_transport_radio.c", output)
         self.assertNotIn("gdfu_state.c", output)
+        # No room for the UF2 drive in the proxy image; serial DFU keeps CDC.
+        self.assertNotIn("msc_device.c", output)
+        self.assertNotIn("ghostfat.c", output)
+        self.assertIn("cdc_device.c", output)
+        self.assertIn("-DUSB_MSC_UF2=0", output)
+
+    def test_target_and_stock_keep_uf2_drive(self) -> None:
+        for flags in ((), ("GFSK_DFU_TARGET=1",)):
+            with self.subTest(flags=flags):
+                output = self.make_dry_run(*flags)
+                self.assertIn("msc_device.c", output)
+                self.assertIn("ghostfat.c", output)
+                self.assertNotIn("USB_MSC_UF2", output)
 
     def test_stock_build_omits_proxy_sources(self) -> None:
         output = self.make_dry_run()

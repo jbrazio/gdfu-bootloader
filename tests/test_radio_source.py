@@ -76,6 +76,9 @@ class RadioSourceTests(unittest.TestCase):
         self.assertIn("send_nack(&frame, GDFU_NACK_BL_INCOMPATIBLE);", flow)
         # Only an explicit 1-byte FINISH payload may skip the marker check.
         self.assertIn("frame.length == 1u && (frame.payload[0] & GDFU_FINISH_FORCE_BL)", flow)
+        # Force must never skip CRC validation, which also arms the SDK for activation.
+        self.assertIn("bool const valid = dfu_image_validate() == NRF_SUCCESS;", flow)
+        self.assertIn("if (valid && !force_bl && !bootloader_image_compatible())", flow)
 
     def test_gfsk_status_led_repeats_a_a_b_c_pattern(self) -> None:
         """GFSK mode signals two fast pulses, one long pulse, then 3× off."""

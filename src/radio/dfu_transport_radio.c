@@ -451,7 +451,9 @@ uint32_t dfu_transport_radio_update_start(void)
     if (frame.type == GDFU_PKT_FINISH)
     {
       bool const force_bl = frame.length == 1u && (frame.payload[0] & GDFU_FINISH_FORCE_BL);
-      if (!force_bl && dfu_image_validate() == NRF_SUCCESS && !bootloader_image_compatible())
+      // Always validate (CRC16 + SDK state to WAIT_4_ACTIVATE); force skips only the marker.
+      bool const valid = dfu_image_validate() == NRF_SUCCESS;
+      if (valid && !force_bl && !bootloader_image_compatible())
       {
         // CRC is fine, but the image would cost this target its radio DFU.
         // The proxy may override with GDFU_FINISH_FORCE_BL (user-confirmed downgrade).

@@ -75,6 +75,18 @@ class BootloaderStateTests(unittest.TestCase):
             )
             subprocess.run([str(binary)], check=True)
 
+    def test_screen_proxy_progress_and_throttle(self) -> None:
+        """Catches the proxy status page overflowing the progress bar or redrawing too often."""
+        root = Path(__file__).parents[1]
+        with tempfile.TemporaryDirectory() as output:
+            binary = Path(output) / "screen-test"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(root / "src"),
+                 str(root / "tests" / "test_screen_proxy.c"), "-o", str(binary)],
+                check=True,
+            )
+            subprocess.run([str(binary)], check=True)
+
     def test_c_frame_codec_parses_canonical_wire_format(self) -> None:
         """Catches C framing decoder diverging from shared protocol vectors."""
         root = Path(__file__).parents[1]

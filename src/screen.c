@@ -319,19 +319,112 @@ void screen_draw_ble(void) {
 }
 
 #if defined(GFSK_DFU_PROXY) && (GFSK_DFU_PROXY == 1)
-void screen_proxy_tick(uint32_t now_ms) {
-  (void) now_ms;
-  static bool drawn = false;
-  if (drawn) return;
-  drawn = true;
+#include "gdfu_proxy.h"
+#include "screen_proxy_logic.h"
+
+// Live proxy page, same rows as the ESP32 proxy OLED:
+//   title | STATE*TARGET | freq bw | QUEUE:n/8 ERR:n | progress bar
+// No snprintf: it costs ~5 KB of newlib the image does not have.
+// A full redraw is 240x135x2 bytes over SPIM0 at 4 MHz, about 130 ms of
+// blocking. The radio sits on SPIM2 and holds a received frame in its FIFO
+// (DIO1 is a level), and the SoftDevice runs BLE from interrupts, so the
+// 2 s streaming throttle keeps this off the RF deadlines (2 s DATA ACK).
+#define PROXY_ROW_Y(n)  (SCREEN_BAR2_Y + 4 + (n) * 12)
+#define PROXY_BAR_Y     (SCREEN_BAR3_Y + 3)
+#define PROXY_BAR_H     (SCREEN_BAR3_H - 6)
+#define PROXY_BAR_X     8
+#define PROXY_BAR_W     (DISPLAY_WIDTH - 2 * PROXY_BAR_X)
+
+static char* put_str(char* p, const char* s) {
+  while (*s) *p++ = *s++;
+  return p;
+}
+
+static char* put_uint(char* p, uint32_t v, int min_digits) {
+  char tmp[10];
+  int n = 0;
+  do { tmp[n++] = (char) ('0' + v % 10u); v /= 10u; } while (v);
+  while (n < min_digits) tmp[n++] = '0';
+  while (n) *p++ = tmp[--n];
+  return p;
+}
+
+static char* put_hex32(char* p, uint32_t v) {
+  for (int i = 28; i >= 0; i -= 4) *p++ = "0123456789ABCDEF"[(v >> i) & 0xF];
+  return p;
+}
+
+static void draw_proxy_page(const gdfu_proxy_status_t* st) {
+  char line[40];
+  char* p;
   drawBar(SCREEN_BAR1_Y, SCREEN_BAR1_H, COLOR_GREEN);
   drawBar(SCREEN_BAR2_Y, SCREEN_BAR2_H, COLOR_BLUE);
-  drawBar(SCREEN_BAR3_Y, SCREEN_BAR3_H, COLOR_ORANGE);
-  print_centered(DISPLAY_TITLE_Y, COLOR_WHITE, DISPLAY_TITLE, FONT_SIZE_LARGE);
+  drawBar(SCREEN_BAR3_Y, SCREEN_BAR3_H, COLOR_BLACK);
+
+  print_centered(DISPLAY_TITLE_Y, COLOR_WHITE, "GFSK DFU PROXY", 2);
   print_centered(UF2_VERSION_BASE_Y, COLOR_PURPLE, UF2_VERSION_BASE, 1);
-  print_centered(BLE_OTA_Y, COLOR_WHITE, "GDFU PROXY", FONT_SIZE_LARGE);
-  print_centered(BANNER_TEXT_Y, COLOR_WHITE, BANNER_TEXT, 1);
+
+  p = line;
+  if (st->last_error) {
+    p = put_str(p, "ERR ");
+    p = put_uint(p, st->last_error, 1);
+  } else {
+    p = put_str(p, st->status == GDFU_PROXY_STATUS_STREAMING ? "FLASHING" : st->target_id ? "READY" : "IDLE");
+  }
+  *p++ = '*';
+  p = st->target_id ? put_hex32(p, st->target_id) : put_str(p, "NONE");
+  *p = 0;
+  print(PROXY_BAR_X, PROXY_ROW_Y(0), COLOR_WHITE, line, 1);
+
+  p = put_uint(line, st->frequency_hz / 1000000u, 1);
+  *p++ = '.';
+  p = put_uint(p, (st->frequency_hz / 1000u) % 1000u, 3);
+  p = put_str(p, "MHZ ");
+  p = put_uint(p, st->rx_bandwidth_hz / 1000u, 1);
+  p = put_str(p, "KHZ");
+  *p = 0;
+  print(PROXY_BAR_X, PROXY_ROW_Y(1), COLOR_WHITE, line, 1);
+
+  p = put_str(line, "QUEUE:");
+  p = put_uint(p, st->queue_count, 1);
+  *p++ = '/';
+  p = put_uint(p, GDFU_PROXY_QUEUE_CHUNKS, 1);
+  p = put_str(p, " ERR:");
+  p = put_uint(p, st->error_count, 1);
+  *p = 0;
+  print(PROXY_BAR_X, PROXY_ROW_Y(2), COLOR_WHITE, line, 1);
+
+  p = put_uint(line, st->confirmed_bytes, 1);
+  *p++ = '/';
+  p = put_uint(p, st->total_bytes, 1);
+  *p = 0;
+  print(PROXY_BAR_X, PROXY_ROW_Y(3), COLOR_WHITE, line, 1);
+
+  // Progress bar: outline in white, fill in orange.
+  uint32_t const fill = screen_proxy_progress_px(st->confirmed_bytes, st->total_bytes, PROXY_BAR_W);
+  for (int x = PROXY_BAR_X; x < PROXY_BAR_X + PROXY_BAR_W; ++x) {
+    uint8_t* col = frame_buf + x * DISPLAY_HEIGHT + PROXY_BAR_Y;
+    int const inside = x - PROXY_BAR_X;
+    memset(col, (uint32_t) inside < fill ? COLOR_ORANGE : COLOR_BLACK, PROXY_BAR_H);
+    col[0] = COLOR_WHITE;
+    col[PROXY_BAR_H - 1] = COLOR_WHITE;
+  }
   draw_screen(frame_buf);
+}
+
+void screen_proxy_tick(uint32_t now_ms) {
+  static gdfu_proxy_status_t shown;
+  static bool first = true;
+  static uint32_t last_ms;
+  gdfu_proxy_status_t st;
+  gdfu_proxy_status(&st);
+  bool const dirty = first || memcmp(&st, &shown, sizeof(st)) != 0;
+  bool const streaming = st.status == GDFU_PROXY_STATUS_STREAMING || st.status == GDFU_PROXY_STATUS_BUSY;
+  if (!screen_proxy_should_redraw(dirty, streaming && !first, last_ms, now_ms)) return;
+  first = false;
+  last_ms = now_ms;
+  shown = st;
+  draw_proxy_page(&st);
 }
 #endif
 

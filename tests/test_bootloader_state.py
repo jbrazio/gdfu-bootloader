@@ -50,6 +50,31 @@ class BootloaderStateTests(unittest.TestCase):
             )
             subprocess.run([str(binary)], check=True)
 
+    def test_proxy_state_engine_ported_from_esp32(self) -> None:
+        """Catches the shared discovery/session engine drifting from the ESP32 proxy."""
+        root = Path(__file__).parents[1]
+        sources = [root / "tests" / "test_gdfu_proxy_state.c", root / "src" / "proxy" / "gdfu_proxy_state.c"]
+        self._run_c(sources)
+
+    def test_proxy_core_ble_contract_and_rf_chain(self) -> None:
+        """Catches the proxy accepting bad input, advancing on stale ACKs or skipping the RF ABORT."""
+        root = Path(__file__).parents[1]
+        radio, proxy = root / "src" / "radio", root / "src" / "proxy"
+        sources = [root / "tests" / "test_gdfu_proxy.c", proxy / "gdfu_proxy.c", proxy / "gdfu_proxy_state.c",
+                   radio / "gdfu_frame.c", radio / "gdfu_radio_profile.c"]
+        self._run_c(sources)
+
+    def _run_c(self, sources) -> None:
+        root = Path(__file__).parents[1]
+        with tempfile.TemporaryDirectory() as output:
+            binary = Path(output) / "host-test"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(root / "src" / "radio"),
+                 "-I", str(root / "src" / "proxy"), *map(str, sources), "-o", str(binary)],
+                check=True,
+            )
+            subprocess.run([str(binary)], check=True)
+
     def test_c_frame_codec_parses_canonical_wire_format(self) -> None:
         """Catches C framing decoder diverging from shared protocol vectors."""
         root = Path(__file__).parents[1]

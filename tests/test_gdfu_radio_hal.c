@@ -15,6 +15,9 @@
 #define SX_GET_RX_BUFFER_STATUS 0x13
 #define SX_GET_PACKET_STATUS 0x14
 #define SX_READ_BUFFER 0x1E
+#define SX_SET_DIO2_AS_RF_SWITCH 0x9D
+#define SX_SET_DIO3_AS_TCXO 0x97
+#define SX_SET_TX_PARAMS 0x8E
 
 static uint8_t s_log[64][8];
 static size_t s_log_len[64];
@@ -86,6 +89,16 @@ int main(void)
   const uint8_t *cal = find_cmd(SX_CALIBRATE_IMAGE);
   assert(cal != NULL && cal[1] == 0xE1 && cal[2] == 0xE9);
   assert(gdfu_radio_profile() == 3u);
+  // TCXO on DIO3 and RF switch on DIO2 are mandatory on every init.
+  assert(count_cmd(SX_SET_DIO3_AS_TCXO) == 1 && count_cmd(SX_SET_DIO2_AS_RF_SWITCH) == 1);
+
+  // Target re-init (recover) always returns to the default power, not a
+  // session-raised one.
+  assert(gdfu_radio_set_tx_power(22u) == 0);
+  reset_log();
+  gdfu_radio_recover();
+  const uint8_t *txp = find_cmd(SX_SET_TX_PARAMS);
+  assert(txp != NULL && txp[1] == GDFU_DEFAULT_TX_POWER_DBM);
 
   // TX: too long is rejected; otherwise pending until DIO1, then standby.
   uint8_t frame[256];

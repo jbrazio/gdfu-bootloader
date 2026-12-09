@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release versions use `YYYY.M.K` (candidates `YYYY.M.K-rcN`) and are maintained manually in `VERSION`.
 
+## [Unreleased]
+
+### Changed
+
+- The target now refuses a bootloader that is not a GFSK build for its board and band with code 15 at `FINISH`. It used the generic metadata code 8 before.
+
+### Added
+
+- Bootloader downgrades over GFSK, for example back to OTAFIX. The proxy sets a force bit in `FINISH` after the user confirms. The target then has no radio DFU until you flash a GFSK bootloader over USB or SWD.
+
 ## [2026.11.3] - 2026-11-29
 
 ### Added

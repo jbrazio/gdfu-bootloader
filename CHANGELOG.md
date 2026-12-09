@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. Format inspired
 ### Changed
 
 - The target now refuses a bootloader that is not a GFSK build for its board and band with code 15 at `FINISH`. It used the generic metadata code 8 before.
+- The GFSK target build flag is now `GFSK_DFU_TARGET=1`. `GFSK_DFU_ENABLED` is rejected with a message naming the replacement. Artifacts and radio behaviour are unchanged.
 
 ### Added
 

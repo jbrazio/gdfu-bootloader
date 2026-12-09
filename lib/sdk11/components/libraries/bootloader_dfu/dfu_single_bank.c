@@ -26,7 +26,7 @@
 #include "sdk_common.h"
 
 #include "boards.h"
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
 #include "nrfx_nvmc.h"
 #endif
 
@@ -387,7 +387,7 @@ uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
             }
             else
             {
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
                 uint32_t write_addr = DFU_BANK_0_REGION_START + m_data_received;
                 uint32_t write_end  = write_addr + data_length;
 
@@ -414,7 +414,7 @@ uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
             }
             else
             {
-#if !defined(GFSK_DFU_ENABLED) || (GFSK_DFU_ENABLED != 1)
+#if !defined(GFSK_DFU) || (GFSK_DFU != 1)
               if ( !is_ota() ) flash_nrf5x_flush(false);
 #endif
 

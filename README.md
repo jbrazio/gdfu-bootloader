@@ -42,7 +42,7 @@ It is a fork of [OTAFIX](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTA
 
 - Hardware-tested with GFSK: `heltec_t114`.
 - Build-tested with GFSK: `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble`, `xiao_nrf52840_ble_sense`.
-- Other boards build stock BLE/USB DFU with `GFSK_DFU_ENABLED=0`; see [board definitions](src/boards/).
+- Other boards build stock BLE/USB DFU with `GFSK_DFU_TARGET=0`; see [board definitions](src/boards/).
 
 GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. Optional `SX1262_RXEN_PIN` and `SX1262_POWER_EN_PIN` support board-specific radio front ends. A successful build does not confirm that the board has a radio or that DFU works on the hardware.
 
@@ -57,7 +57,7 @@ GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. 
 All profiles use GFSK at 80 kbps, 28 kHz deviation, 187.2 kHz RX bandwidth, and a 32-bit preamble. The proxy and bootloader must use matching settings. Select the bootloader profile at build time, for example:
 
 ```bash
-make BOARD=heltec_t114 GFSK_DFU_ENABLED=1 GDFU_PROFILE=2 all
+make BOARD=heltec_t114 GFSK_DFU_TARGET=1 GDFU_PROFILE=2 all
 ```
 
 ### Documentation
@@ -84,8 +84,8 @@ Requires `arm-none-eabi-gcc`, Python 3 with `intelhex`, and `adafruit-nrfutil` f
 
 ```bash
 pip3 install adafruit-nrfutil intelhex
-make BOARD=heltec_t114 GFSK_DFU_ENABLED=1 all   # GFSK + USB DFU
-make BOARD=heltec_t114 GFSK_DFU_ENABLED=0 all   # stock OTAFIX BLE + USB DFU
+make BOARD=heltec_t114 GFSK_DFU_TARGET=1 all   # GFSK + USB DFU
+make BOARD=heltec_t114 GFSK_DFU_TARGET=0 all   # stock OTAFIX BLE + USB DFU
 ```
 
 Build output goes in `_build/build-<board>[-gfsk][-profile<N>]-<version>/`. `make ... copy-artifact` copies them to `_bin/<board>/`.
@@ -93,9 +93,9 @@ Build output goes in `_build/build-<board>[-gfsk][-profile<N>]-<version>/`. `mak
 Choose the flashing method supported by your device:
 
 ```bash
-make BOARD=heltec_t114 GFSK_DFU_ENABLED=1 flash-uf2                     # mounted bootloader drive
-make BOARD=heltec_t114 GFSK_DFU_ENABLED=1 SERIAL=/dev/ttyACM0 flash-dfu # USB CDC serial DFU
-make BOARD=heltec_t114 GFSK_DFU_ENABLED=1 flash                         # SWD via nrfjprog
+make BOARD=heltec_t114 GFSK_DFU_TARGET=1 flash-uf2                     # mounted bootloader drive
+make BOARD=heltec_t114 GFSK_DFU_TARGET=1 SERIAL=/dev/ttyACM0 flash-dfu # USB CDC serial DFU
+make BOARD=heltec_t114 GFSK_DFU_TARGET=1 flash                         # SWD via nrfjprog
 ```
 
 SWD also supports `FLASHER=pyocd`. A blank target needs an initial SWD installation; UF2 and serial DFU updates require a compatible bootloader already installed.

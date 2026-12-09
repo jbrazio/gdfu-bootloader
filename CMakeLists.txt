@@ -85,15 +85,34 @@ target_sources(bootloader PUBLIC
   ${NRFX_DIR}/mdk/gcc_startup_${MCU_VARIANT}.S
   )
 
-if (GFSK_DFU_ENABLED STREQUAL "1")
+if (DEFINED GFSK_DFU_ENABLED)
+  message(FATAL_ERROR "GFSK_DFU_ENABLED was renamed: use GFSK_DFU_TARGET=1 (target) or GFSK_DFU_PROXY=1 (proxy)")
+endif ()
+if (GFSK_DFU_TARGET STREQUAL "1" AND GFSK_DFU_PROXY STREQUAL "1")
+  message(FATAL_ERROR "GFSK_DFU_TARGET and GFSK_DFU_PROXY are exclusive")
+endif ()
+
+if (GFSK_DFU_TARGET STREQUAL "1" OR GFSK_DFU_PROXY STREQUAL "1")
+  add_compile_definitions(GFSK_DFU=1)
   target_sources(bootloader PUBLIC
-    src/radio/gdfu_state.c
     src/radio/gdfu_frame.c
     src/radio/gdfu_radio_hal.c
-    src/radio/dfu_transport_radio.c
     ${NRFX_DIR}/drivers/src/nrfx_spim.c
     )
   target_include_directories(bootloader PUBLIC src/radio)
+endif ()
+if (GFSK_DFU_TARGET STREQUAL "1")
+  target_sources(bootloader PUBLIC
+    src/radio/gdfu_state.c
+    src/radio/dfu_transport_radio.c
+    )
+elseif (GFSK_DFU_PROXY STREQUAL "1")
+  target_sources(bootloader PUBLIC
+    src/proxy/gdfu_proxy_state.c
+    src/proxy/gdfu_proxy.c
+    src/proxy/ble_proxy.c
+    )
+  target_include_directories(bootloader PUBLIC src/proxy)
 else ()
   target_sources(bootloader PUBLIC
     ${SDK11_DIR}/libraries/bootloader_dfu/dfu_transport_ble.c
@@ -190,8 +209,18 @@ target_compile_options(bootloader PUBLIC
   -Wno-endif-labels
   -Wunreachable-code
   # Suppress warning caused by SDK
-  -Wno-unused-parameter -Wno-expansion-to-defined -Wno-array-bounds
+  -Wno-unused-parameter -Wno-expansion-to-defined
   )
+# Newer GCC (15+, e.g. Homebrew on macOS) adds warnings the SDK trips; keep
+# them visible but not fatal. Probe so older compilers don't reject the flag.
+include(CheckCCompilerFlag)
+foreach (flag -Wno-error=array-bounds -Wno-error=unterminated-string-initialization)
+  string(MAKE_C_IDENTIFIER "HAVE${flag}" have)
+  check_c_compiler_flag(${flag} ${have})
+  if (${have})
+    target_compile_options(bootloader PUBLIC ${flag})
+  endif ()
+endforeach ()
 target_compile_definitions(bootloader PUBLIC
   SOFTDEVICE_PRESENT
   )

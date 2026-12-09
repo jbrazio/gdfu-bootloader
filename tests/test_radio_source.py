@@ -89,7 +89,7 @@ class RadioSourceTests(unittest.TestCase):
         self.assertIn("cycle < GFSK_LED_UNIT_MS", source)
         self.assertIn("cycle >= (2u * GFSK_LED_UNIT_MS) && cycle < (3u * GFSK_LED_UNIT_MS)", source)
         self.assertIn("cycle >= (4u * GFSK_LED_UNIT_MS) && cycle < (8u * GFSK_LED_UNIT_MS)", source)
-        self.assertIn("GFSK_DFU_ENABLED == 1", source)
+        self.assertIn("GFSK_DFU == 1", source)
 
     def test_target_beacons_every_five_seconds_while_advertising(self) -> None:
         """Advertising receive windows define beacon cadence."""
@@ -164,7 +164,7 @@ class RadioSourceTests(unittest.TestCase):
         for mk in sorted((root / "src" / "boards").glob("*/board.mk")):
             text = mk.read_text(encoding="utf-8")
             m = re.search(r"-DGDFU_BOARD_ID=(\d+)", text)
-            if "GFSK_DFU_ENABLED" in text:
+            if "GFSK_DFU_TARGET" in text:
                 self.assertIsNotNone(m, mk.parent.name)
             if m:
                 ids[mk.parent.name] = int(m.group(1))

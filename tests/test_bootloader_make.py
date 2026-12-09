@@ -60,7 +60,7 @@ class BootloaderMakeTests(unittest.TestCase):
             with self.subTest(profile=profile):
                 extra = [] if profile is None else [f"GDFU_PROFILE={profile}"]
                 output = self.make_dry_run("GFSK_DFU_PROXY=1", *extra, "BUILD_VERSION=2026.11.3")
-                self.assertIn("proxy_heltec_t114-2026.11.3.out", output)
+                self.assertIn("proxy-heltec_t114-2026.11.3.out", output)
                 self.assertNotIn("_433", output)
                 self.assertIn("-DGFSK_DFU_PROXY=1", output)
                 self.assertNotIn("-DGFSK_DFU_TARGET", output)

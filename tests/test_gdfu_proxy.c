@@ -1,0 +1,512 @@
+// Host test for the proxy core against a fake radio and a fake clock.
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "gdfu_frame.h"
+#include "gdfu_proxy.h"
+#include "gdfu_proxy_state.h"
+#include "gdfu_radio_hal.h"
+
+// ---- fake radio -------------------------------------------------------------
+static uint8_t s_profile = 1, s_power = 10;
+static int s_configure_rc = 0;
+static int s_configure_calls = 0;
+static bool s_tx_active, s_rx_active, s_tx_done;
+static uint8_t s_tx_frame[GDFU_MAX_FRAME_SIZE];
+static size_t s_tx_len;
+static int s_tx_count;
+static uint8_t s_rx_frame[GDFU_MAX_FRAME_SIZE];
+static size_t s_rx_len;
+static int8_t s_rx_rssi = -70;
+
+int gdfu_radio_configure(uint8_t profile, uint8_t power)
+{
+  s_configure_calls++;
+  if (s_configure_rc != 0) return -1;
+  s_profile = profile;
+  s_power = power;
+  return 0;
+}
+uint8_t gdfu_radio_profile(void) { return s_profile; }
+int gdfu_radio_tx_start(const uint8_t *data, size_t length)
+{
+  memcpy(s_tx_frame, data, length);
+  s_tx_len = length;
+  s_tx_active = true;
+  s_rx_active = false;
+  s_tx_done = false;
+  s_tx_count++;
+  return 0;
+}
+int gdfu_radio_tx_poll(void)
+{
+  if (!s_tx_done) return GDFU_RADIO_PENDING;
+  s_tx_active = false;
+  return GDFU_RADIO_DONE;
+}
+int gdfu_radio_rx_start(void) { s_rx_active = true; return 0; }
+int gdfu_radio_rx_poll(uint8_t *data, size_t cap, size_t *len, int8_t *rssi)
+{
+  if (s_rx_len == 0) return GDFU_RADIO_PENDING;
+  assert(s_rx_len <= cap);
+  memcpy(data, s_rx_frame, s_rx_len);
+  *len = s_rx_len;
+  if (rssi) *rssi = s_rx_rssi;
+  s_rx_len = 0;
+  s_rx_active = false;
+  return GDFU_RADIO_DONE;
+}
+void gdfu_radio_sleep(void) {}
+
+// ---- fake BLE / platform ----------------------------------------------------
+static int s_notify[0x40];
+void ble_proxy_notify(uint16_t c) { s_notify[c & 0x3F]++; }
+uint64_t gdfu_proxy_random_u64(void) { return 0x1122334455667788ULL; }
+
+// ---- helpers ----------------------------------------------------------------
+static uint32_t now;
+
+static void tick(uint32_t ms)
+{
+  for (uint32_t i = 0; i < ms; ++i) gdfu_proxy_poll(++now);
+}
+
+static gdfu_frame_t last_tx(void)
+{
+  gdfu_frame_t f;
+  assert(gdfu_frame_decode(s_tx_frame, s_tx_len, &f));
+  return f;
+}
+
+static void finish_tx(void) { s_tx_done = true; gdfu_proxy_poll(++now); }
+
+static void inject(gdfu_packet_type_t type, uint32_t target, uint64_t session, uint32_t seq, uint32_t offset,
+                   const uint8_t *payload, uint16_t len)
+{
+  gdfu_frame_t f;
+  memset(&f, 0, sizeof(f));
+  f.type = type;
+  f.profile = (gdfu_profile_id_t) s_profile;
+  f.target_id = target;
+  f.session_id = session;
+  f.sequence = seq;
+  f.offset = offset;
+  f.length = len;
+  if (len) memcpy(f.payload, payload, len);
+  assert(gdfu_frame_encode(&f, s_rx_frame, sizeof(s_rx_frame), &s_rx_len));
+  gdfu_proxy_poll(++now);
+}
+
+static void inject_beacon(uint32_t target, uint8_t board)
+{
+  inject(GDFU_PKT_BEACON, target, 0, 0, 0, &board, 1);
+}
+
+static uint8_t status_byte(void)
+{
+  uint8_t s[GDFU_PROXY_STATUS_LEN];
+  assert(gdfu_proxy_read(GDFU_CHAR_STATUS, s, sizeof(s)) == GDFU_PROXY_STATUS_LEN);
+  return s[0];
+}
+static uint8_t last_error(void)
+{
+  uint8_t s[GDFU_PROXY_STATUS_LEN];
+  gdfu_proxy_read(GDFU_CHAR_STATUS, s, sizeof(s));
+  return s[9];
+}
+static uint32_t be32(const uint8_t *p) { return ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) | ((uint32_t) p[2] << 8) | p[3]; }
+static uint32_t confirmed(void)
+{
+  uint8_t s[GDFU_PROXY_STATUS_LEN];
+  gdfu_proxy_read(GDFU_CHAR_STATUS, s, sizeof(s));
+  return be32(&s[5]);
+}
+static uint32_t accepted(void)
+{
+  uint8_t s[GDFU_PROXY_STATUS_LEN];
+  gdfu_proxy_read(GDFU_CHAR_STATUS, s, sizeof(s));
+  return be32(&s[1]);
+}
+
+static void cmd(uint8_t c, const uint8_t *payload, size_t len)
+{
+  uint8_t buf[1 + GDFU_MAX_PAYLOAD + 8];
+  buf[0] = c;
+  if (len) memcpy(&buf[1], payload, len);
+  gdfu_proxy_write(GDFU_CHAR_COMMAND, buf, 1 + len);
+}
+
+static void select_target(uint32_t tid)
+{
+  uint8_t p[4] = { (uint8_t)(tid >> 24), (uint8_t)(tid >> 16), (uint8_t)(tid >> 8), (uint8_t) tid };
+  cmd(GDFU_PROXY_CMD_SELECT_TARGET, p, 4);
+}
+
+// Drive START → SET_TX_POWER → STREAMING for target 0xAABBCCDD; returns the session id.
+static uint64_t bring_up_streaming(uint32_t total_bytes)
+{
+  inject_beacon(0xAABBCCDDu, 1);
+  select_target(0xAABBCCDDu);
+  assert(status_byte() == GDFU_PROXY_STATUS_IDLE);
+
+  uint8_t start[16] = { 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        (uint8_t) total_bytes, (uint8_t)(total_bytes >> 8), (uint8_t)(total_bytes >> 16), (uint8_t)(total_bytes >> 24) };
+  cmd(GDFU_PROXY_CMD_START_DFU, start, sizeof(start));
+  gdfu_proxy_poll(++now);
+  assert(status_byte() == GDFU_PROXY_STATUS_BUSY);
+  gdfu_frame_t f = last_tx();
+  assert(f.type == GDFU_PKT_START && f.target_id == 0xAABBCCDDu && f.length == 16);
+  uint64_t sid = f.session_id;
+  assert(sid != 0);
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 0, NULL, 0);
+
+  f = last_tx();
+  assert(f.type == GDFU_PKT_SET_TX_POWER && f.length == 1 && f.payload[0] == 10);
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 0, NULL, 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_STREAMING);
+  return sid;
+}
+
+static void reset_all(void)
+{
+  s_tx_count = 0;
+  s_rx_len = 0;
+  s_tx_done = false;
+  s_configure_rc = 0;
+  gdfu_proxy_start();
+  gdfu_proxy_poll(++now);
+}
+
+// ---- tests ------------------------------------------------------------------
+static void test_reads_match_contract(void)
+{
+  reset_all();
+  uint8_t caps[8];
+  assert(gdfu_proxy_read(GDFU_CHAR_VERSION_CAPS, caps, sizeof(caps)) == 8);
+  assert(caps[0] == 1);                        // protocol
+  assert(caps[4] == 0 && caps[5] == 0x07);     // profiles mask
+  assert(caps[6] == 0 && caps[7] == 192);      // max chunk
+
+  char rel[32];
+  size_t n = gdfu_proxy_read(GDFU_CHAR_RELEASE_VERSION, (uint8_t *) rel, sizeof(rel));
+  assert(n > 0 && n < sizeof(rel));
+
+  uint8_t cfg[18];
+  assert(gdfu_proxy_read(GDFU_CHAR_RADIO_CONFIG, cfg, sizeof(cfg)) == 18);
+  assert(cfg[0] == 1 && be32(&cfg[1]) == 433175000u && cfg[5] == 10);
+  assert(be32(&cfg[6]) == 80000u && be32(&cfg[10]) == 28000u && be32(&cfg[14]) == 187200u);
+
+  uint8_t pw;
+  assert(gdfu_proxy_read(GDFU_CHAR_TX_POWER, &pw, 1) == 1 && pw == 10);
+
+  uint8_t disc[GDFU_PROXY_DISCOVERY_MAX_LEN];
+  assert(gdfu_proxy_read(GDFU_CHAR_DISCOVERY, disc, sizeof(disc)) == 1 && disc[0] == 0);
+
+  // File group is absent.
+  assert(gdfu_proxy_read(0x0043u, cfg, sizeof(cfg)) == 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_IDLE);
+  assert(s_rx_active); // listening for beacons from the start
+}
+
+static void test_discovery_entries_and_ttl(void)
+{
+  reset_all();
+  inject_beacon(0x01020304u, 1);
+  uint8_t disc[GDFU_PROXY_DISCOVERY_MAX_LEN];
+  size_t n = gdfu_proxy_read(GDFU_CHAR_DISCOVERY, disc, sizeof(disc));
+  assert(n == 1 + 9 && disc[0] == 1);
+  assert(be32(&disc[1]) == 0x01020304u && disc[5] == 1 && (int8_t) disc[6] == -70);
+  assert(((disc[7] << 8) | disc[8]) == 15); // ttl_s
+  assert(disc[9] == 1);                     // board trailer
+  assert(s_rx_active);                      // back to listening after a beacon
+
+  int before = s_notify[GDFU_CHAR_DISCOVERY];
+  tick(1000);
+  assert(s_notify[GDFU_CHAR_DISCOVERY] > before); // republished each second
+  tick(15000);
+  assert(gdfu_proxy_read(GDFU_CHAR_DISCOVERY, disc, sizeof(disc)) == 1 && disc[0] == 0);
+}
+
+static void test_rejected_inputs_change_nothing(void)
+{
+  reset_all();
+  // Select an unknown target → error 3, nothing selected.
+  select_target(0xDEADBEEFu);
+  assert(status_byte() == GDFU_PROXY_STATUS_ERROR && last_error() == 3);
+  gdfu_proxy_status_t st;
+  gdfu_proxy_status(&st);
+  assert(st.target_id == 0);
+
+  // START with no target → error 3, no frame on air.
+  cmd(GDFU_PROXY_CMD_START_DFU, NULL, 0);
+  gdfu_proxy_poll(++now);
+  assert(last_error() == 3 && s_tx_count == 0);
+
+  // Oversized START payload → malformed (5).
+  uint8_t big[GDFU_MAX_PAYLOAD + 1] = {0};
+  cmd(GDFU_PROXY_CMD_START_DFU, big, sizeof(big));
+  assert(last_error() == 5);
+
+  // DATA while not streaming is held (not counted).
+  uint8_t chunk[192] = {1};
+  gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+  assert(accepted() == 0);
+
+  // Bad profile / power writes: error 2, radio untouched, read value restored.
+  int calls = s_configure_calls;
+  uint8_t bad_profile[18] = { 4 };
+  gdfu_proxy_write(GDFU_CHAR_RADIO_CONFIG, bad_profile, sizeof(bad_profile));
+  assert(last_error() == 2 && s_configure_calls == calls);
+  uint8_t bad_power = 23;
+  gdfu_proxy_write(GDFU_CHAR_TX_POWER, &bad_power, 1);
+  assert(last_error() == 2 && s_configure_calls == calls);
+  uint8_t pw;
+  gdfu_proxy_read(GDFU_CHAR_TX_POWER, &pw, 1);
+  assert(pw == 10);
+
+  // Valid profile write reconfigures; bandwidth/frequency follow.
+  uint8_t p2[1] = { 2 };
+  gdfu_proxy_write(GDFU_CHAR_RADIO_CONFIG, p2, 1);
+  assert(s_configure_calls == calls + 1 && s_profile == 2);
+  uint8_t cfg[18];
+  gdfu_proxy_read(GDFU_CHAR_RADIO_CONFIG, cfg, sizeof(cfg));
+  assert(cfg[0] == 2 && be32(&cfg[1]) == 864100000u);
+  assert(s_rx_active); // listening resumed on the new profile
+
+  // HAL failure on a power write rolls back and reports radio error 13.
+  calls = s_configure_calls;
+  s_configure_rc = -1;
+  uint8_t p20 = 20;
+  gdfu_proxy_write(GDFU_CHAR_TX_POWER, &p20, 1);
+  assert(last_error() == 13);
+  gdfu_proxy_read(GDFU_CHAR_TX_POWER, &pw, 1);
+  assert(pw == 10);
+  s_configure_rc = 0;
+}
+
+static void test_happy_path_streams_and_finishes(void)
+{
+  reset_all();
+  uint64_t sid = bring_up_streaming(384);
+  assert(s_tx_count == 2); // START + SET_TX_POWER, nothing before power ACK
+
+  uint8_t chunk[192];
+  memset(chunk, 0xA5, sizeof(chunk));
+  gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+  gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+  assert(accepted() == 384 && confirmed() == 0);
+
+  gdfu_proxy_poll(++now);
+  gdfu_frame_t f = last_tx();
+  assert(f.type == GDFU_PKT_DATA && f.length == 192 && f.offset == 0);
+  finish_tx();
+
+  // Stale ACK (wrong session) must not advance confirmed bytes.
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid ^ 1u, f.sequence, 192, NULL, 0);
+  assert(confirmed() == 0);
+  // Wrong target id likewise.
+  inject(GDFU_PKT_ACK, 0x11111111u, sid, f.sequence, 192, NULL, 0);
+  assert(confirmed() == 0);
+  // Wrong sequence likewise.
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence + 7, 192, NULL, 0);
+  assert(confirmed() == 0);
+  // Matching ACK advances.
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 192, NULL, 0);
+  assert(confirmed() == 192);
+  assert(status_byte() == GDFU_PROXY_STATUS_STREAMING);
+
+  gdfu_proxy_poll(++now);
+  f = last_tx();
+  assert(f.type == GDFU_PKT_DATA && f.offset == 192);
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 384, NULL, 0);
+  assert(confirmed() == 384);
+
+  gdfu_proxy_status_t st;
+  gdfu_proxy_status(&st);
+  assert(st.confirmed_bytes == 384 && st.total_bytes == 384 && st.queue_count == 0);
+
+  cmd(GDFU_PROXY_CMD_FINISH_DFU, NULL, 0);
+  gdfu_proxy_poll(++now);
+  f = last_tx();
+  assert(f.type == GDFU_PKT_FINISH);
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 384, NULL, 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_IDLE);
+  gdfu_proxy_status(&st);
+  assert(st.confirmed_bytes == 0);
+}
+
+static void test_queue_backpressure(void)
+{
+  reset_all();
+  bring_up_streaming(0);
+  uint8_t chunk[192] = {0};
+  for (int i = 0; i < 8; ++i) gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+  assert(status_byte() == GDFU_PROXY_STATUS_BUSY);
+  assert(accepted() == 8 * 192);
+  // Ninth write is dropped and reported BUSY with radio error.
+  gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+  assert(accepted() == 8 * 192 && status_byte() == GDFU_PROXY_STATUS_BUSY);
+  // Oversized chunk is rejected too.
+  uint8_t big[193] = {0};
+  gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, big, sizeof(big));
+  assert(accepted() == 8 * 192);
+}
+
+static void test_data_retries_five_times_then_errors(void)
+{
+  reset_all();
+  bring_up_streaming(192);
+  uint8_t chunk[192] = {0};
+  gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+  int before = s_tx_count;
+  for (int attempt = 0; attempt < 5; ++attempt)
+  {
+    gdfu_proxy_poll(++now);
+    finish_tx();
+    tick(GDFU_DATA_ACK_TIMEOUT_MS + 1);
+  }
+  // Five transmissions, then the round fails with radio error 13. Like the ESP32
+  // proxy, the head chunk stays queued and a new round starts until the app
+  // aborts or the session expires.
+  assert(status_byte() == GDFU_PROXY_STATUS_ERROR && last_error() == 13);
+  assert(s_tx_count - before >= 5 && s_tx_count - before <= 6);
+  cmd(GDFU_PROXY_CMD_ABORT, NULL, 0);
+  gdfu_proxy_poll(++now);
+  assert(last_tx().type == GDFU_PKT_ABORT);
+}
+
+static void test_start_timeout_retries_and_reports(void)
+{
+  reset_all();
+  inject_beacon(0xAABBCCDDu, 1);
+  select_target(0xAABBCCDDu);
+  cmd(GDFU_PROXY_CMD_START_DFU, NULL, 0);
+  int before = s_tx_count;
+  for (int attempt = 0; attempt < 5; ++attempt)
+  {
+    gdfu_proxy_poll(++now);
+    finish_tx();
+    tick(15000 + 300); // 15 s START wait + 200 ms re-arm backoff
+  }
+  assert(s_tx_count - before == 5);
+  assert(status_byte() == GDFU_PROXY_STATUS_ERROR && last_error() == 13);
+}
+
+static void test_nack_during_start_reports_target_code(void)
+{
+  reset_all();
+  inject_beacon(0xAABBCCDDu, 1);
+  select_target(0xAABBCCDDu);
+  cmd(GDFU_PROXY_CMD_START_DFU, NULL, 0);
+  gdfu_proxy_poll(++now);
+  gdfu_frame_t f = last_tx();
+  finish_tx();
+  inject(GDFU_PKT_NACK, 0xAABBCCDDu, f.session_id, f.sequence, GDFU_NACK_BUSY, NULL, 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_ERROR && last_error() == GDFU_NACK_BUSY);
+}
+
+static void test_abort_while_negotiating_sends_rf_abort(void)
+{
+  reset_all();
+  inject_beacon(0xAABBCCDDu, 1);
+  select_target(0xAABBCCDDu);
+  cmd(GDFU_PROXY_CMD_START_DFU, NULL, 0);
+  gdfu_proxy_poll(++now);
+  gdfu_frame_t start = last_tx();
+  finish_tx();
+  // START ACK arrives; now SET_TX_POWER is in flight.
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, start.session_id, start.sequence, 0, NULL, 0);
+  assert(last_tx().type == GDFU_PKT_SET_TX_POWER);
+  // User aborts: ABORT is always accepted and reaches the air.
+  cmd(GDFU_PROXY_CMD_ABORT, NULL, 0);
+  gdfu_proxy_poll(++now);
+  gdfu_frame_t f = last_tx();
+  assert(f.type == GDFU_PKT_ABORT && f.session_id == start.session_id);
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, start.session_id, f.sequence, 0, NULL, 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_IDLE && last_error() == 0);
+  gdfu_proxy_status_t st;
+  gdfu_proxy_status(&st);
+  assert(st.status == GDFU_PROXY_STATUS_IDLE);
+}
+
+static void test_disconnect_with_queued_data_aborts_over_rf(void)
+{
+  reset_all();
+  uint64_t sid = bring_up_streaming(8 * 192);
+  uint8_t chunk[192] = {0};
+  for (int i = 0; i < 8; ++i) gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+  gdfu_proxy_poll(++now);
+  assert(last_tx().type == GDFU_PKT_DATA);
+  finish_tx();
+
+  gdfu_proxy_disconnect();
+  gdfu_proxy_poll(++now);
+  gdfu_frame_t f = last_tx();
+  assert(f.type == GDFU_PKT_ABORT && f.session_id == sid);
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 0, NULL, 0);
+  gdfu_proxy_status_t st;
+  gdfu_proxy_status(&st);
+  assert(st.queue_count == 0 && st.confirmed_bytes == 0 && st.status == GDFU_PROXY_STATUS_IDLE);
+  tick(1);
+  assert(s_rx_active); // back to beacon listening
+}
+
+static void test_session_expiry_during_streaming(void)
+{
+  reset_all();
+  bring_up_streaming(0);
+  tick(GDFU_PROXY_SESSION_TIMEOUT_MS + 1);
+  assert(status_byte() == GDFU_PROXY_STATUS_ERROR && last_error() == 4);
+}
+
+static void test_config_write_during_session_is_busy(void)
+{
+  reset_all();
+  bring_up_streaming(0);
+  int calls = s_configure_calls;
+  uint8_t p2 = 2;
+  gdfu_proxy_write(GDFU_CHAR_RADIO_CONFIG, &p2, 1);
+  assert(s_configure_calls == calls && s_profile == 1);
+  assert(status_byte() == GDFU_PROXY_STATUS_BUSY);
+  uint8_t pw = 12;
+  gdfu_proxy_write(GDFU_CHAR_TX_POWER, &pw, 1);
+  assert(s_configure_calls == calls && s_power == 10);
+}
+
+static void test_clock_wrap_keeps_timeouts_working(void)
+{
+  reset_all();
+  now = 0xFFFFFFFFu - 5000u;
+  inject_beacon(0xAABBCCDDu, 1);
+  tick(10000); // crosses zero
+  uint8_t disc[GDFU_PROXY_DISCOVERY_MAX_LEN];
+  assert(gdfu_proxy_read(GDFU_CHAR_DISCOVERY, disc, sizeof(disc)) > 1 && disc[0] == 1);
+  tick(6000);
+  assert(gdfu_proxy_read(GDFU_CHAR_DISCOVERY, disc, sizeof(disc)) == 1 && disc[0] == 0);
+}
+
+int main(void)
+{
+  test_reads_match_contract();
+  test_discovery_entries_and_ttl();
+  test_rejected_inputs_change_nothing();
+  test_happy_path_streams_and_finishes();
+  test_queue_backpressure();
+  test_data_retries_five_times_then_errors();
+  test_start_timeout_retries_and_reports();
+  test_nack_during_start_reports_target_code();
+  test_abort_while_negotiating_sends_rf_abort();
+  test_disconnect_with_queued_data_aborts_over_rf();
+  test_session_expiry_during_streaming();
+  test_config_write_during_session_is_busy();
+  test_clock_wrap_keeps_timeouts_working();
+  puts("gdfu_proxy ok");
+  return 0;
+}

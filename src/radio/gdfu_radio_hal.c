@@ -21,6 +21,8 @@
 #define SX1262_GET_IRQ_STATUS           0x12
 #define SX1262_CLEAR_IRQ_STATUS         0x02
 #define SX1262_SET_PA_CONFIG            0x95
+#define SX1262_SET_DIO2_AS_RF_SWITCH    0x9D
+#define SX1262_SET_DIO3_AS_TCXO         0x97
 #define SX1262_WRITE_BUFFER             0x0E
 #define SX1262_READ_BUFFER              0x1E
 #define SX1262_WRITE_REGISTER           0x0D
@@ -77,7 +79,12 @@ int gdfu_radio_configure(uint8_t profile, uint8_t tx_power_dbm)
   s_profile = profile;
   s_tx_power = tx_power_dbm;
 
-  gdfu_port_cmd_write(s_standby, sizeof(s_standby));
+  if (gdfu_port_cmd_write(s_standby, sizeof(s_standby)) != 0) return -1;
+
+  uint8_t tcxo[5] = { SX1262_SET_DIO3_AS_TCXO, 0x02, 0x00, 0x01, 0x40 }; // 1.8 V, 5 ms
+  if (gdfu_port_cmd_write(tcxo, sizeof(tcxo)) != 0) return -1;
+  uint8_t rfsw[2] = { SX1262_SET_DIO2_AS_RF_SWITCH, 0x01 };
+  if (gdfu_port_cmd_write(rfsw, sizeof(rfsw)) != 0) return -1;
 
   uint8_t cal[2] = { SX1262_CALIBRATE, 0x7F };
   gdfu_port_cmd_write(cal, sizeof(cal));
@@ -226,7 +233,9 @@ int gdfu_radio_rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *r
 
 int gdfu_radio_init(void)
 {
-  return gdfu_radio_configure(s_profile, s_tx_power);
+  // Target: every (re)init returns to the default power; a session may have
+  // raised it, and recover() must not carry that over.
+  return gdfu_radio_configure(s_profile, GDFU_DEFAULT_TX_POWER_DBM);
 }
 
 int gdfu_radio_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)

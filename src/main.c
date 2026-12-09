@@ -137,12 +137,16 @@ enum {
 uint32_t* dbl_reset_mem = ((uint32_t*) DFU_DBL_RESET_MEM);
 
 // true if ble, false if serial
+#if defined(GFSK_DFU_TARGET) && defined(GFSK_DFU_PROXY)
+#error "GFSK_DFU_TARGET and GFSK_DFU_PROXY are exclusive"
+#endif
+
 bool _ota_dfu = false;
 bool _ota_connected = false;
 bool _sd_inited = false;
 
 bool is_ota(void) {
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GFSK_DFU_TARGET) && (GFSK_DFU_TARGET == 1)
   return false;
 #else
   return _ota_dfu;
@@ -150,7 +154,7 @@ bool is_ota(void) {
 }
 
 static void check_dfu_mode(void);
-#if !defined(GFSK_DFU_ENABLED) || (GFSK_DFU_ENABLED != 1)
+#if !defined(GFSK_DFU_TARGET) || (GFSK_DFU_TARGET != 1)
 static uint32_t ble_stack_init(void);
 #endif
 
@@ -297,7 +301,7 @@ static void check_dfu_mode(void) {
 
   // Enter DFU mode accordingly to input
   if (dfu_start || !valid_app) {
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GFSK_DFU_TARGET) && (GFSK_DFU_TARGET == 1)
     // USB DFU (serial + UF2/MSC) stays available in every build: double-reset or
     // the serial/UF2 GPREGRET magics select USB instead of the GFSK radio transport.
     bool const usb_dfu = serial_only_dfu || uf2_dfu || double_reset;
@@ -357,7 +361,7 @@ static void check_dfu_mode(void) {
   }
 }
 
-#if !defined(GFSK_DFU_ENABLED) || (GFSK_DFU_ENABLED != 1)
+#if !defined(GFSK_DFU_TARGET) || (GFSK_DFU_TARGET != 1)
 // Initializes the SotdDevice by following SD specs section
 // "Master Boot Record and SoftDevice initializaton procedure"
 static uint32_t ble_stack_init(void) {
@@ -467,7 +471,7 @@ uint32_t proc_ble(void) {
         break;
     }
 
-#if !defined(GFSK_DFU_ENABLED) || (GFSK_DFU_ENABLED != 1)
+#if !defined(GFSK_DFU_TARGET) || (GFSK_DFU_TARGET != 1)
     // from dfu_transport_ble
     extern void ble_evt_dispatch(ble_evt_t* p_ble_evt);
     ble_evt_dispatch(evt);

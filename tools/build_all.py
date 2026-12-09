@@ -17,12 +17,12 @@ build_separator = '-' * 74
 def build_board(target):
     board, profile = target
     start_time = time.monotonic()
-    make_result = subprocess.run(["make", "-j", "BOARD={}".format(board), "GFSK_DFU_ENABLED=1", f"GDFU_PROFILE={profile}", "all"],
+    make_result = subprocess.run(["make", "-j", "BOARD={}".format(board), "GFSK_DFU_TARGET=1", f"GDFU_PROFILE={profile}", "all"],
                                  stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT)
     if make_result.returncode == 0:
         make_result = subprocess.run(
-            ["make", f"BOARD={board}", "GFSK_DFU_ENABLED=1", f"GDFU_PROFILE={profile}", "copy-artifact"],
+            ["make", f"BOARD={board}", "GFSK_DFU_TARGET=1", f"GDFU_PROFILE={profile}", "copy-artifact"],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     build_duration = time.monotonic() - start_time
 
@@ -57,7 +57,7 @@ if __name__ == '__main__':
     for entry in os.scandir("src/boards"):
         board_mk = Path(entry.path, "board.mk")
         # Same rule as the CI matrix grep (.github/workflows/githubci.yml)
-        if board_mk.is_file() and re.search(r"^\s*CFLAGS\s*\+=\s*-DGFSK_DFU_ENABLED=1\s*$", board_mk.read_text(), re.M):
+        if board_mk.is_file() and re.search(r"^\s*CFLAGS\s*\+=\s*-DGFSK_DFU_TARGET=1\s*$", board_mk.read_text(), re.M):
             all_boards.append(entry.name)
     all_boards.sort()
 

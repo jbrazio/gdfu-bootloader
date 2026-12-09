@@ -10,8 +10,8 @@
 
 #define NRFX_PRS_ENABLED    0
 
-// SPIM (for SX1262 radio when GFSK_DFU_ENABLED is 1)
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+// SPIM (for SX1262 radio in GFSK target and proxy builds)
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
 #define NRFX_SPIM_ENABLED          1
 #define NRFX_SPIM_EXTENDED_ENABLED 0
 #define NRFX_SPIM0_ENABLED         1

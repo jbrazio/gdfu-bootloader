@@ -274,7 +274,7 @@ void bootloader_dfu_update_process(dfu_update_status_t update_status)
   {
     // Timeout has occurred. Close the connection with the DFU Controller.
     uint32_t err_code;
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GFSK_DFU_TARGET) && (GFSK_DFU_TARGET == 1)
     err_code = dfu_transport_radio_close();
 #else
     if ( is_ota() )
@@ -334,7 +334,7 @@ uint32_t bootloader_dfu_start(bool ota, uint32_t timeout_ms, bool cancel_timeout
   err_code = dfu_init();
   VERIFY_SUCCESS(err_code);
 
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GFSK_DFU_TARGET) && (GFSK_DFU_TARGET == 1)
   if ( !ota )
   {
     // USB DFU (serial + UF2) selected at startup; keep the serial transport

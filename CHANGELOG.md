@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Changed
 
+- The Companion Bootloader now advertises over BLE as `GDFU 0x<MAC>`, where `<MAC>` is its advertised BLE address, instead of `GFSK DFU PROXY`.
 - Target images now use the name `<board>_repeater-<version>_<band>`, replacing `<board>_bootloader-<version>_<band>`. Companion Bootloader images now use `<board>_companion-<version>`, replacing `proxy-<board>-<version>`. The `update-*.uf2` files follow the same names.
 - Build flags renamed: `GFSK_DFU_TARGET` is now `GFSK_DFU_REPEATER` and `GFSK_DFU_PROXY` is now `GFSK_DFU_COMPANION`. The old names stop the build with a message naming the replacement. The bootloader port of the proxy is now called the Companion Bootloader.
 - The Companion Bootloader screen now puts spaces around the `*` in the status line, e.g. `IDLE * NONE`.
@@ -29,6 +30,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Changed
 
+- The companion (proxy) bootloader now advertises over BLE as `GDFU 0x<MAC>`, where `<MAC>` is its advertised BLE address, instead of `GFSK DFU PROXY`.
 - The target now refuses a bootloader that is not a GFSK build for its board and band with code 15 at `FINISH`. It used the generic metadata code 8 before.
 - The GFSK target build flag is now `GFSK_DFU_TARGET=1`. `GFSK_DFU_ENABLED` is rejected with a message naming the replacement. Artifacts and radio behaviour are unchanged.
 
@@ -44,6 +46,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Changed
 
+- The companion (proxy) bootloader now advertises over BLE as `GDFU 0x<MAC>`, where `<MAC>` is its advertised BLE address, instead of `GFSK DFU PROXY`.
 - A target left in GFSK DFU with a valid application now reboots into it if no update starts within 10 minutes. After the first `START` it stays in the bootloader, so it never boots a partly written application.
 
 ### Fixed
@@ -66,6 +69,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Changed
 
+- The companion (proxy) bootloader now advertises over BLE as `GDFU 0x<MAC>`, where `<MAC>` is its advertised BLE address, instead of `GFSK DFU PROXY`.
 - Releases are labelled `gdfu-YYYY.M.K`; `dev` pre-releases are `gdfu-YYYY.M.K-rcN-<short SHA>`. Local changes add `-dirty`.
 
 - gFSK link is now 80 kbps / 28 kHz deviation / 187.2 kHz RX bandwidth on both profiles (was 100 kbps / 50 kHz, 234.3 kHz RX on 433 MHz); bootloader and proxy must match.

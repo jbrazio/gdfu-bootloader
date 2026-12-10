@@ -15,7 +15,6 @@
 #include "nrf_error.h"
 #include "nrf_sdm.h"
 
-#define PROXY_DEVICE_NAME "GFSK DFU PROXY"
 #define PROXY_ADV_INTERVAL 64   // 40 ms in 0.625 ms units
 #define PROXY_ATT_MTU 247
 #define PROXY_CONN_CFG_TAG 1    // BLE_CONN_CFG_HIGH_BANDWIDTH in main.c
@@ -52,6 +51,7 @@ static uint16_t s_service_handle;
 static uint16_t s_conn_handle = BLE_CONN_HANDLE_INVALID;
 static uint8_t s_adv_handle = BLE_GAP_ADV_SET_HANDLE_NOT_SET;
 static bool s_advertising;
+static char s_name[] = "GDFU 0x000000000000"; // MAC filled in at init
 static uint8_t s_adv_buf[BLE_GAP_ADV_SET_DATA_SIZE_MAX];
 static uint8_t s_value_buf[GDFU_PROXY_DISCOVERY_MAX_LEN];
 
@@ -163,13 +163,13 @@ static void advertising_start(void)
   *p++ = 17; *p++ = BLE_GAP_AD_TYPE_128BIT_SERVICE_UUID_COMPLETE; memcpy(p, uuid128, 16); p += 16;
   gap_adv.adv_data.len = (uint16_t)(p - s_adv_buf);
 
-  // Name goes in the scan response: 31 bytes do not fit flags + 128-bit UUID + 14-char name.
+  // Name goes in the scan response: 31 bytes do not fit flags + 128-bit UUID + name.
   static uint8_t sr_buf[BLE_GAP_ADV_SET_DATA_SIZE_MAX];
   uint8_t *s = sr_buf;
-  *s++ = (uint8_t)(1 + strlen(PROXY_DEVICE_NAME));
+  *s++ = (uint8_t)(1 + strlen(s_name));
   *s++ = BLE_GAP_AD_TYPE_COMPLETE_LOCAL_NAME;
-  memcpy(s, PROXY_DEVICE_NAME, strlen(PROXY_DEVICE_NAME));
-  s += strlen(PROXY_DEVICE_NAME);
+  memcpy(s, s_name, strlen(s_name));
+  s += strlen(s_name);
   gap_adv.scan_rsp_data.p_data = sr_buf;
   gap_adv.scan_rsp_data.len = (uint16_t)(s - sr_buf);
 
@@ -189,16 +189,22 @@ static void advertising_start(void)
 
 uint32_t ble_proxy_init(void)
 {
-  ble_gap_conn_sec_mode_t sec_mode;
-  BLE_GAP_CONN_SEC_MODE_SET_OPEN(&sec_mode);
-  APP_ERROR_CHECK(sd_ble_gap_device_name_set(&sec_mode, (const uint8_t *) PROXY_DEVICE_NAME, strlen(PROXY_DEVICE_NAME)));
-
   // The companion firmware bonds the host to the factory address; reusing it
   // makes the host hide the proxy from scans. Same +1 offset as Adafruit's DFU.
   ble_gap_addr_t addr;
   APP_ERROR_CHECK(sd_ble_gap_addr_get(&addr));
   addr.addr[0] += 1;
   APP_ERROR_CHECK(sd_ble_gap_addr_set(&addr));
+
+  // "GDFU 0x<advertised address, MSB first>"
+  static const char hex[] = "0123456789ABCDEF";
+  for (int i = 0; i < 6; ++i) {
+    s_name[7 + 2 * i] = hex[addr.addr[5 - i] >> 4];
+    s_name[8 + 2 * i] = hex[addr.addr[5 - i] & 0xF];
+  }
+  ble_gap_conn_sec_mode_t sec_mode;
+  BLE_GAP_CONN_SEC_MODE_SET_OPEN(&sec_mode);
+  APP_ERROR_CHECK(sd_ble_gap_device_name_set(&sec_mode, (const uint8_t *) s_name, strlen(s_name)));
 
   ble_gap_conn_params_t conn_params = {
     .min_conn_interval = MSEC_TO_UNITS(7.5, UNIT_1_25_MS),

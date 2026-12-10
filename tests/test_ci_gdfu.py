@@ -87,6 +87,6 @@ assert 'if grep -qxE' in workflow and 'GDFU_PROXY_BOARD' in workflow, "build job
 assert 'pargs=("BOARD=$BOARD" "GFSK_DFU_PROXY=1")' in workflow
 assert "GFSK_DFU_PROXY=1" in (root / "tools/build_all.py").read_text()
 print("PASS: CI builds the proxy image for", proxy_boards)
-for pattern in ("_bin/proxy-*.zip", "_bin/proxy-*.hex", "_bin/update-proxy-*.uf2"):
+for pattern in ("_bin/*_companion-*.zip", "_bin/*_companion-*.hex", "_bin/update-*_companion-*.uf2"):
     assert pattern in workflow, f"release must publish {pattern}"
 print("PASS: release publishes the proxy image")

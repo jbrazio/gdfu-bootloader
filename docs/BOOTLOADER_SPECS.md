@@ -81,7 +81,7 @@ make -C bootloader -B BOARD=heltec_t114 elf
 make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_TARGET=0 elf
 ```
 
-Needs `gcc-arm-none-eabi`. Outputs under `_build/build-heltec_t114-profile<N>/`: `heltec_t114_bootloader-<git>.out` and `.hex`, `..._nosd.hex`, `update-..._nosd.uf2`, and the merged SoftDevice image `..._s140_6.1.1.hex` / `.zip` (MBR 2.4.1; the ZIP is built with adafruit-nrfutil, `--dev-type 0x0052 --dev-revision 52840`). CI builds the three GFSK profiles and the proxy image for `heltec_t114`; it never flashes hardware.
+Needs `gcc-arm-none-eabi`. Outputs under `_build/build-heltec_t114-profile<N>/`: `heltec_t114_repeater-<git>.out` and `.hex`, `..._nosd.hex`, `update-..._nosd.uf2`, and the merged SoftDevice image `..._s140_6.1.1.hex` / `.zip` (MBR 2.4.1; the ZIP is built with adafruit-nrfutil, `--dev-type 0x0052 --dev-revision 52840`). CI builds the three GFSK profiles and the proxy image for `heltec_t114`; it never flashes hardware.
 
 ## Source and test ownership
 

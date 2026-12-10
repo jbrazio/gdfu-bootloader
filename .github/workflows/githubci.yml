@@ -202,9 +202,9 @@ jobs:
         make_latest: ${{ steps.notes.outputs.prerelease == 'true' && 'false' || 'true' }}
         fail_on_unmatched_files: true
         files: |
-          _bin/*_bootloader-*.zip
-          _bin/*_bootloader-*.hex
-          _bin/update-*_bootloader-*.uf2
-          _bin/proxy-*.zip
-          _bin/proxy-*.hex
-          _bin/update-proxy-*.uf2
+          _bin/*_repeater-*.zip
+          _bin/*_repeater-*.hex
+          _bin/update-*_repeater-*.uf2
+          _bin/*_companion-*.zip
+          _bin/*_companion-*.hex
+          _bin/update-*_companion-*.uf2

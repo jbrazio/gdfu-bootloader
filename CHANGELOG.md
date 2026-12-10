@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release versions use `YYYY.M.K` (candidates `YYYY.M.K-rcN`) and are maintained manually in `VERSION`.
 
+## [Unreleased]
+
+### Changed
+
+- Target images now use the name `<board>_repeater-<version>_<band>`, replacing `<board>_bootloader-<version>_<band>`. Proxy images now use `<board>_companion-<version>`, replacing `proxy-<board>-<version>`. The `update-*.uf2` files follow the same names.
+
 ## [2026.12.2-rc1] - 2026-12-09
 
 ### Fixed

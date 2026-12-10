@@ -8,6 +8,10 @@ All notable changes to this project are documented in this file. Format inspired
 
 - Target images now use the name `<board>_repeater-<version>_<band>`, replacing `<board>_bootloader-<version>_<band>`. Proxy images now use `<board>_companion-<version>`, replacing `proxy-<board>-<version>`. The `update-*.uf2` files follow the same names.
 
+### Fixed
+
+- The companion (proxy) bootloader now shows up in BLE scans when the phone or computer is already paired with the MeshCore companion firmware. It now advertises on the factory BLE address + 1, as the Adafruit DFU bootloader does.
+
 ## [2026.12.2-rc1] - 2026-12-09
 
 ### Fixed

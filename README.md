@@ -37,8 +37,9 @@ Boards that run the Companion Bootloader:
 | Board | Radio | Image | Validation |
 | --- | --- | --- | --- |
 | Heltec T114 | SX1262 | `heltec_t114_companion-<version>` | Hardware-validated |
+| Seeed Wio Tracker L1 | SX1262 | `wio_tracker_l1_companion-<version>` | Build-tested |
 
-For now the Heltec T114 is the only supported radio. One image covers the 433, 868 and 915 MHz profiles, but the board's antenna and RF front end decide which bands actually work.
+One image covers the 433, 868 and 915 MHz profiles, but the board's antenna and RF front end decide which bands actually work.
 
 ## About this module
 

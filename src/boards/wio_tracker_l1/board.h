@@ -63,4 +63,18 @@
 #define UF2_BOARD_ID       "TRACKER L1"
 #define UF2_INDEX_URL      "https://www.seeedstudio.com/"
 
+//--------------------------------------------------------------------+
+// Radio (SX1262) GFSK DFU configuration, pins from the MeshCore variant, not hardware-validated
+// Seeed Wio-SX1262 module: RXEN only (no TXEN), DIO2 RF switch, DIO3 TCXO 1.8 V
+//--------------------------------------------------------------------+
+#define SX1262_SPI_INSTANCE   2
+#define SX1262_CS_PIN         _PINNUM(1, 14)
+#define SX1262_RESET_PIN      _PINNUM(1, 7)
+#define SX1262_BUSY_PIN       _PINNUM(1, 10)
+#define SX1262_DIO1_PIN       _PINNUM(0, 7)
+#define SX1262_SCK_PIN        _PINNUM(0, 30)
+#define SX1262_MOSI_PIN       _PINNUM(0, 28)
+#define SX1262_MISO_PIN       _PINNUM(0, 3)
+#define SX1262_RXEN_PIN       _PINNUM(1, 8)
+
 #endif // _TRACKER_L1

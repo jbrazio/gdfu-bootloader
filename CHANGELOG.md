@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. Format inspired
 
 ## [Unreleased]
 
+### Added
+
+- Seeed Wio Tracker L1 (`wio_tracker_l1`) runs the companion proxy, image `wio_tracker_l1_companion-<version>`. It is not a GFSK target. Build-tested only, not yet run on hardware.
+
 ### Changed
 
 - The Companion Bootloader now advertises over BLE as `GDFU 0x<MAC>`, where `<MAC>` is its advertised BLE address, instead of `GFSK DFU PROXY`.

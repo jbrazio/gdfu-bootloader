@@ -103,6 +103,9 @@ The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/bo
 | 5 | `wiscore_rak4631_board` |
 | 6 | `xiao_nrf52840_ble` |
 | 7 | `xiao_nrf52840_ble_sense` |
+| 8 | `wio_tracker_l1` |
+
+ID 8 is reserved. `wio_tracker_l1` builds only the companion proxy for now, so it never sends a `BEACON`.
 
 ## Sessions, sequence, and offset rules
 

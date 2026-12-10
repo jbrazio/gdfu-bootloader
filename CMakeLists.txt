@@ -85,14 +85,14 @@ target_sources(bootloader PUBLIC
   ${NRFX_DIR}/mdk/gcc_startup_${MCU_VARIANT}.S
   )
 
-if (DEFINED GFSK_DFU_ENABLED)
-  message(FATAL_ERROR "GFSK_DFU_ENABLED was renamed: use GFSK_DFU_TARGET=1 (target) or GFSK_DFU_PROXY=1 (proxy)")
+if (DEFINED GFSK_DFU_ENABLED OR DEFINED GFSK_DFU_TARGET OR DEFINED GFSK_DFU_PROXY)
+  message(FATAL_ERROR "GFSK_DFU_ENABLED, GFSK_DFU_TARGET and GFSK_DFU_PROXY were renamed: use GFSK_DFU_REPEATER=1 or GFSK_DFU_COMPANION=1")
 endif ()
-if (GFSK_DFU_TARGET STREQUAL "1" AND GFSK_DFU_PROXY STREQUAL "1")
-  message(FATAL_ERROR "GFSK_DFU_TARGET and GFSK_DFU_PROXY are exclusive")
+if (GFSK_DFU_REPEATER STREQUAL "1" AND GFSK_DFU_COMPANION STREQUAL "1")
+  message(FATAL_ERROR "GFSK_DFU_REPEATER and GFSK_DFU_COMPANION are exclusive")
 endif ()
 
-if (GFSK_DFU_TARGET STREQUAL "1" OR GFSK_DFU_PROXY STREQUAL "1")
+if (GFSK_DFU_REPEATER STREQUAL "1" OR GFSK_DFU_COMPANION STREQUAL "1")
   add_compile_definitions(GFSK_DFU=1)
   target_sources(bootloader PUBLIC
     src/radio/gdfu_frame.c
@@ -103,12 +103,12 @@ if (GFSK_DFU_TARGET STREQUAL "1" OR GFSK_DFU_PROXY STREQUAL "1")
     )
   target_include_directories(bootloader PUBLIC src/radio)
 endif ()
-if (GFSK_DFU_TARGET STREQUAL "1")
+if (GFSK_DFU_REPEATER STREQUAL "1")
   target_sources(bootloader PUBLIC
     src/radio/gdfu_state.c
     src/radio/dfu_transport_radio.c
     )
-elseif (GFSK_DFU_PROXY STREQUAL "1")
+elseif (GFSK_DFU_COMPANION STREQUAL "1")
   target_sources(bootloader PUBLIC
     src/proxy/gdfu_proxy_state.c
     src/proxy/gdfu_proxy.c
@@ -258,8 +258,8 @@ else ()
     ${TINYUSB_DIR}/class/cdc/cdc_device.c
     ${TINYUSB_DIR}/tusb.c
     )
-  # The proxy image has no room for the UF2 drive; USB serial DFU stays.
-  if (GFSK_DFU_PROXY STREQUAL "1")
+  # The Companion Bootloader image has no room for the UF2 drive; USB serial DFU stays.
+  if (GFSK_DFU_COMPANION STREQUAL "1")
     add_compile_definitions(USB_MSC_UF2=0)
   else ()
     target_sources(bootloader PUBLIC

@@ -166,7 +166,7 @@ class RadioSourceTests(unittest.TestCase):
         for mk in sorted((root / "src" / "boards").glob("*/board.mk")):
             text = mk.read_text(encoding="utf-8")
             m = re.search(r"-DGDFU_BOARD_ID=(\d+)", text)
-            if "GFSK_DFU_TARGET" in text:
+            if "GFSK_DFU_REPEATER" in text:
                 self.assertIsNotNone(m, mk.parent.name)
             if m:
                 ids[mk.parent.name] = int(m.group(1))

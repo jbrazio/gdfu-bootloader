@@ -12,7 +12,7 @@ GDFU updates firmware on nRF52840 targets over a GFSK radio link. The applicatio
 | --- | --- |
 | [GDFU Application](https://github.com/jbrazio/gdfu) | Web and mobile client for discovering targets and managing firmware updates |
 | [GDFU Proxy](https://github.com/jbrazio/gdfu-proxy) | ESP32 firmware bridging BLE to the GFSK radio link |
-| [GDFU Bootloader](https://github.com/jbrazio/gdfu-bootloader) | nRF52840 bootloader receiving and installing target firmware, and the companion proxy bootloader |
+| [GDFU Bootloader](https://github.com/jbrazio/gdfu-bootloader) | nRF52840 bootloader receiving and installing target firmware, and the Companion Bootloader |
 
 ### How it works
 
@@ -30,9 +30,9 @@ Application ── BLE ── Proxy ── GFSK radio ── Target bootloader
 The proxy can run on either of two kinds of device.
 
 - **Standalone proxy.** A dedicated ESP32 board running the [GDFU Proxy](https://github.com/jbrazio/gdfu-proxy) firmware. It can store firmware packages on the board. See its [supported hardware](https://github.com/jbrazio/gdfu-proxy#supported-hardware).
-- **Companion proxy.** Your own nRF52840 companion radio running the proxy bootloader from [GDFU Bootloader](https://github.com/jbrazio/gdfu-bootloader#gdfu-proxy-bootloader). Hold the DFU button at reset to start the proxy. A plain reset runs your companion firmware as before. The board stores no packages, so the application sends each one from the phone or computer.
+- **Companion Bootloader.** Your own nRF52840 companion radio running the [Companion Bootloader](https://github.com/jbrazio/gdfu-bootloader#companion-bootloader) from GDFU Bootloader. Hold the DFU button at reset to start it. A plain reset runs your companion firmware as before. The board stores no packages, so the application sends each one from the phone or computer.
 
-Boards that run the companion proxy bootloader:
+Boards that run the Companion Bootloader:
 
 | Board | Radio | Image | Validation |
 | --- | --- | --- | --- |
@@ -51,14 +51,14 @@ It is a fork of [OTAFIX](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTA
 - Target discovery beacons that carry the board ID, and GFSK firmware reception through a GDFU proxy.
 - Framed radio protocol with CRC checks, acknowledgements, retries, and session validation.
 - USB DFU with either GFSK or stock OTAFIX BLE. Each image includes one OTA transport.
-- GDFU Proxy bootloader: the board itself bridges BLE to GFSK, so the mobile app can update other targets with no ESP32 in between.
+- Companion Bootloader: the board itself bridges BLE to GFSK, so the mobile app can update other targets with no ESP32 in between.
 - Bootloader HEX, UF2 update, and SoftDevice-merged HEX and DFU ZIP artifacts.
 
 ### Supported hardware
 
 - Hardware-tested with GFSK: `heltec_t114`.
 - Build-tested with GFSK: `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble`, `xiao_nrf52840_ble_sense`.
-- Other boards build stock BLE/USB DFU with `GFSK_DFU_TARGET=0`; see [board definitions](src/boards/).
+- Other boards build stock BLE/USB DFU with `GFSK_DFU_REPEATER=0`; see [board definitions](src/boards/).
 
 GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. Optional `SX1262_RXEN_PIN` and `SX1262_POWER_EN_PIN` support board-specific radio front ends. A successful build does not confirm that the board has a radio or that DFU works on the hardware.
 
@@ -73,7 +73,7 @@ GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. 
 All profiles use GFSK at 80 kbps, 28 kHz deviation, 187.2 kHz RX bandwidth, and a 32-bit preamble. The proxy and bootloader must use matching settings. Select the bootloader profile at build time, for example:
 
 ```bash
-make BOARD=heltec_t114 GFSK_DFU_TARGET=1 GDFU_PROFILE=2 all
+make BOARD=heltec_t114 GFSK_DFU_REPEATER=1 GDFU_PROFILE=2 all
 ```
 
 ### Documentation
@@ -88,15 +88,15 @@ make BOARD=heltec_t114 GFSK_DFU_TARGET=1 GDFU_PROFILE=2 all
 - [Nordic DFU transport integration](src/radio/dfu_transport_radio.c) and [SX1262 HAL](src/radio/gdfu_radio_hal.c).
 - [Upstream import details](IMPORT.md).
 
-### GDFU Proxy bootloader
+### Companion Bootloader
 
-`GFSK_DFU_PROXY=1` builds the GDFU Proxy bootloader instead of the target one. The two flags are exclusive. Hold the DFU button while resetting and the board advertises as `GFSK DFU PROXY`, with the same BLE service as the ESP32 proxy; connect from the GDFU app and pick the target and radio profile there. The profile is not compiled in: one `<board>_companion-<version>` image covers 433, 868 and 915 MHz, but the board's antenna and RF front end still decide which bands work. A plain reset runs the installed application as usual.
+`GFSK_DFU_COMPANION=1` builds the Companion Bootloader instead of the repeater (target) one. The two flags are exclusive. Hold the DFU button while resetting and the board advertises as `GFSK DFU PROXY`, with the same BLE service as the ESP32 proxy; connect from the GDFU app and pick the target and radio profile there. The profile is not compiled in: one `<board>_companion-<version>` image covers 433, 868 and 915 MHz, but the board's antenna and RF front end still decide which bands work. A plain reset runs the installed application as usual.
 
-What the proxy image does not have: file storage (the app shows no storage page), the UF2 drive (flash the board over SWD or with `adafruit-nrfutil` over USB serial), and the target receive path. Double reset or the serial `GPREGRET` magic still enters USB DFU to reflash the board. Boards with a screen show the proxy state, selected target, frequency, queue depth and update progress.
+What the Companion Bootloader image does not have: file storage (the app shows no storage page), the UF2 drive (flash the board over SWD or with `adafruit-nrfutil` over USB serial), and the target receive path. Double reset or the serial `GPREGRET` magic still enters USB DFU to reflash the board. Boards with a screen show the companion state, selected target, frequency, queue depth and update progress.
 
 ```bash
-make BOARD=heltec_t114 GFSK_DFU_PROXY=1 all
-make BOARD=heltec_t114 GFSK_DFU_PROXY=1 SERIAL=/dev/ttyACM0 flash-dfu
+make BOARD=heltec_t114 GFSK_DFU_COMPANION=1 all
+make BOARD=heltec_t114 GFSK_DFU_COMPANION=1 SERIAL=/dev/ttyACM0 flash-dfu
 ```
 
 ### Build and flash
@@ -111,9 +111,9 @@ Requires `arm-none-eabi-gcc`, Python 3 with `intelhex`, and `adafruit-nrfutil` f
 
 ```bash
 pip3 install adafruit-nrfutil intelhex
-make BOARD=heltec_t114 GFSK_DFU_TARGET=1 all   # GFSK target + USB DFU
-make BOARD=heltec_t114 GFSK_DFU_PROXY=1 all    # GDFU Proxy + USB serial DFU
-make BOARD=heltec_t114 GFSK_DFU_TARGET=0 all   # stock OTAFIX BLE + USB DFU
+make BOARD=heltec_t114 GFSK_DFU_REPEATER=1 all   # GFSK target + USB DFU
+make BOARD=heltec_t114 GFSK_DFU_COMPANION=1 all  # Companion Bootloader + USB serial DFU
+make BOARD=heltec_t114 GFSK_DFU_REPEATER=0 all   # stock OTAFIX BLE + USB DFU
 ```
 
 Build output goes in `_build/build-<board>[-gfsk|-proxy][-profile<N>]-<version>/`. `make ... copy-artifact` copies them to `_bin/<board>/`.
@@ -121,9 +121,9 @@ Build output goes in `_build/build-<board>[-gfsk|-proxy][-profile<N>]-<version>/
 Choose the flashing method supported by your device:
 
 ```bash
-make BOARD=heltec_t114 GFSK_DFU_TARGET=1 flash-uf2                     # mounted bootloader drive
-make BOARD=heltec_t114 GFSK_DFU_TARGET=1 SERIAL=/dev/ttyACM0 flash-dfu # USB CDC serial DFU
-make BOARD=heltec_t114 GFSK_DFU_TARGET=1 flash                         # SWD via nrfjprog
+make BOARD=heltec_t114 GFSK_DFU_REPEATER=1 flash-uf2                     # mounted bootloader drive
+make BOARD=heltec_t114 GFSK_DFU_REPEATER=1 SERIAL=/dev/ttyACM0 flash-dfu # USB CDC serial DFU
+make BOARD=heltec_t114 GFSK_DFU_REPEATER=1 flash                         # SWD via nrfjprog
 ```
 
 SWD also supports `FLASHER=pyocd`. A blank target needs an initial SWD installation; UF2 and serial DFU updates require a compatible bootloader already installed.

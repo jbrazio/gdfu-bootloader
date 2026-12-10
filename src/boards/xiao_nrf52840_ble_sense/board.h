@@ -80,7 +80,7 @@
 #define SX1262_RXEN_PIN       _PINNUM(0, 5)
 
 // BUTTON_2 (P0.03) is the SX1262 DIO1 line; do not read it as a button in GFSK builds.
-#if defined(GFSK_DFU_TARGET) && (GFSK_DFU_TARGET == 1)
+#if defined(GFSK_DFU_REPEATER) && (GFSK_DFU_REPEATER == 1)
 #define BUTTON_FRESET         BUTTON_1
 #endif
 

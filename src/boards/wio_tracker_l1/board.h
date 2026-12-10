@@ -45,6 +45,27 @@
 #define BUTTON_PULL           NRF_GPIO_PIN_PULLUP
 
 //--------------------------------------------------------------------+
+// Display: SH1106 128x64 OLED on I2C (pins and address from the MeshCore variant)
+//--------------------------------------------------------------------+
+#define DISPLAY_PIN_SDA       _PINNUM(0, 6)
+#define DISPLAY_PIN_SCL       _PINNUM(0, 5)
+#define DISPLAY_I2C_ADDR      0x3D
+#define DISPLAY_WIDTH         128
+#define DISPLAY_HEIGHT        64
+
+#define DISPLAY_TITLE         "TRACKER L1"
+#define FONT_SIZE_LARGE       2
+#define DISPLAY_TITLE_Y       0
+#define UF2_VERSION_BASE_Y    20
+#define BLE_OTA_Y             32
+#define BANNER_TEXT_Y         54
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
+#define BANNER_TEXT           "meshcore.pt"
+#else
+#define BANNER_TEXT           "github.com/oltaco"
+#endif
+
+//--------------------------------------------------------------------+
 // BLE OTA
 //--------------------------------------------------------------------+
 #define BLEDIS_MANUFACTURER   "Seeed"

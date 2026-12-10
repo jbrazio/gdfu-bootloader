@@ -102,7 +102,7 @@ void usb_init(bool cdc_only) {
 #endif
   tusb_init();
 
-  #ifdef DISPLAY_PIN_SCK
+  #ifdef HAS_DISPLAY
   board_display_init();
   screen_draw_drag();
   #endif

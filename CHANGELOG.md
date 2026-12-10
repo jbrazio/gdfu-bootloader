@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Added
 
-- Seeed Wio Tracker L1 (`wio_tracker_l1`) runs the companion proxy, image `wio_tracker_l1_companion-<version>`. It is not a GFSK target. Build-tested only, not yet run on hardware.
+- Seeed Wio Tracker L1 (`wio_tracker_l1`) runs the companion proxy, image `wio_tracker_l1_companion-<version>`. It is not a GFSK target. The OLED shows the proxy status page and the USB DFU screen. Build-tested only, not yet run on hardware.
 
 ### Changed
 

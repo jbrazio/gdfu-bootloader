@@ -33,6 +33,11 @@
 
 #include "board.h"
 
+// SPI colour TFT (DISPLAY_PIN_SCK) or I2C SH1106 OLED (DISPLAY_PIN_SDA).
+#if defined(DISPLAY_PIN_SCK) || defined(DISPLAY_PIN_SDA)
+#define HAS_DISPLAY
+#endif
+
 #ifndef UF2_VOLUME_LABEL
 #define UF2_VOLUME_LABEL   "NRF52BOOT  "
 #endif
@@ -118,7 +123,7 @@ bool is_ota(void);
 //--------------------------------------------------------------------+
 // Display
 //--------------------------------------------------------------------+
-#ifdef DISPLAY_PIN_SCK
+#ifdef HAS_DISPLAY
 void board_display_init(void);
 void board_display_teardown(void);
 void board_display_draw_line(uint16_t y, uint8_t const* buf, size_t nbytes);

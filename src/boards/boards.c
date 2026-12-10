@@ -151,7 +151,7 @@ void board_teardown(void) {
   neopixel_teardown();
 #endif
 
-#ifdef DISPLAY_PIN_SCK
+#ifdef HAS_DISPLAY
   board_display_teardown();
 #endif
 
@@ -289,6 +289,80 @@ void board_display_draw_line(uint16_t y, uint8_t const* buf, size_t nbytes) {
 
   // command: memory write
   tft_cmd(0x2C, buf, nbytes);
+}
+
+#elif defined(DISPLAY_PIN_SDA)
+//--------------------------------------------------------------------+
+// SH1106 128x64 OLED on I2C (TWIM1, bare registers, blocking writes)
+//--------------------------------------------------------------------+
+static NRF_TWIM_Type* const _twim = NRF_TWIM1;
+static uint8_t _oled_addr = DISPLAY_I2C_ADDR;
+static bool _oled_ok;
+
+// A missing panel or a stuck bus must not hang the bootloader: give up after
+// ~50 ms and keep the display off from then on.
+static bool i2c_write(uint8_t const* buf, size_t len) {
+  _twim->ADDRESS = _oled_addr;
+  _twim->TXD.PTR = (uint32_t) buf; // EasyDMA: buf must be in RAM
+  _twim->TXD.MAXCNT = len;
+  _twim->SHORTS = TWIM_SHORTS_LASTTX_STOP_Msk;
+  _twim->EVENTS_STOPPED = 0;
+  _twim->EVENTS_ERROR = 0;
+  _twim->TASKS_STARTTX = 1;
+  for (uint32_t spin = 0; !_twim->EVENTS_STOPPED; ++spin) {
+    if (_twim->EVENTS_ERROR || spin == 1000000u) {
+      _twim->EVENTS_ERROR = 0;
+      _twim->TASKS_STOP = 1;
+      if (spin == 1000000u) return false;
+    }
+  }
+  uint32_t const err = _twim->ERRORSRC;
+  _twim->ERRORSRC = err; // write-1-to-clear
+  return err == 0;
+}
+
+void board_display_init(void) {
+  nrf_gpio_cfg(DISPLAY_PIN_SDA, NRF_GPIO_PIN_DIR_INPUT, NRF_GPIO_PIN_INPUT_CONNECT,
+               NRF_GPIO_PIN_PULLUP, NRF_GPIO_PIN_S0D1, NRF_GPIO_PIN_NOSENSE);
+  nrf_gpio_cfg(DISPLAY_PIN_SCL, NRF_GPIO_PIN_DIR_INPUT, NRF_GPIO_PIN_INPUT_CONNECT,
+               NRF_GPIO_PIN_PULLUP, NRF_GPIO_PIN_S0D1, NRF_GPIO_PIN_NOSENSE);
+  _twim->PSEL.SCL = DISPLAY_PIN_SCL;
+  _twim->PSEL.SDA = DISPLAY_PIN_SDA;
+  _twim->FREQUENCY = TWIM_FREQUENCY_FREQUENCY_K400;
+  _twim->ENABLE = TWIM_ENABLE_ENABLE_Enabled;
+
+  // Adafruit SH1106G init: 0x00 control byte, then the command list.
+  uint8_t init[] = {
+    0x00, 0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0xAD, 0x8B, 0xA1, 0xC8,
+    0xDA, 0x12, 0x81, 0xFF, 0xD9, 0x1F, 0xDB, 0x40, 0x33, 0xAF,
+  };
+  // Some panels strap the other address, as MeshCore probes.
+  _oled_ok = i2c_write(init, sizeof(init));
+  if (!_oled_ok) {
+    _oled_addr ^= 1;
+    _oled_ok = i2c_write(init, sizeof(init));
+  }
+}
+
+void board_display_teardown(void) {
+  if (_oled_ok) {
+    uint8_t off[] = { 0x00, 0xAE };
+    i2c_write(off, sizeof(off));
+  }
+  _twim->ENABLE = 0;
+  _twim->PSEL.SCL = 0xFFFFFFFF; // disconnect: the app's Wire owns the pins
+  _twim->PSEL.SDA = 0xFFFFFFFF;
+}
+
+// For the OLED a "line" is one 8-pixel page: y = page 0..7, buf = 128 columns.
+void board_display_draw_line(uint16_t y, uint8_t const* buf, size_t nbytes) {
+  if (!_oled_ok) return;
+  // SH1106 RAM is 132 columns wide; the 128 visible ones start at column 2.
+  uint8_t cmd[] = { 0x00, (uint8_t) (0xB0 + y), 0x02, 0x10 };
+  uint8_t data[1 + DISPLAY_WIDTH];
+  data[0] = 0x40;
+  memcpy(data + 1, buf, nbytes);
+  _oled_ok = i2c_write(cmd, sizeof(cmd)) && i2c_write(data, 1 + nbytes);
 }
 
 #endif

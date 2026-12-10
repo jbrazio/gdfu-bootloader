@@ -24,7 +24,9 @@
 
 #include "boards.h"
 
-#if defined(DISPLAY_PIN_SCK)
+#include <string.h>
+
+#ifdef HAS_DISPLAY
 
 #ifndef BANNER_TEXT
 #if defined(GFSK_DFU) && (GFSK_DFU == 1)
@@ -51,7 +53,6 @@
 #endif
 #endif
 
-#include <string.h>
 #include <stdlib.h>
 
 // Size independent kerning
@@ -142,6 +143,11 @@ const uint16_t palette[] = {
 #ifndef BLE_OTA_Y
 #define BLE_OTA_Y            65
 #endif
+#ifdef DISPLAY_PIN_SDA
+#define VERSION_COLOR        COLOR_WHITE // monochrome: only white lights up
+#else
+#define VERSION_COLOR        COLOR_PURPLE
+#endif
 #ifndef FONT_SIZE_LARGE
 #define FONT_SIZE_LARGE      4
 #endif
@@ -176,6 +182,7 @@ static void printch(int x, int y, int color, const uint8_t* fnt, int size) {
   }
 }
 
+#ifndef DISPLAY_PIN_SDA // the OLED shows no icons
 // print icon
 static void printicon(int x, int y, int color, const uint8_t* icon) {
   int w = *icon++;
@@ -222,6 +229,7 @@ static void printicon(int x, int y, int color, const uint8_t* icon) {
     }
   }
 }
+#endif
 
 static void print(int x, int y, int color, const char* text, int size) {
   while (*text) {
@@ -246,6 +254,22 @@ static inline void print_centered(int y, int color, const char* text, int size) 
 //
 //--------------------------------------------------------------------+
 
+#ifdef DISPLAY_PIN_SDA
+// Monochrome OLED: only COLOR_WHITE lights a pixel; bars in other colours stay dark.
+// Packs the column-major buffer into the SH1106's 8-pixel pages.
+static void draw_screen(uint8_t const* fb) {
+  for (int page = 0; page < DISPLAY_HEIGHT / 8; ++page) {
+    uint8_t row[DISPLAY_WIDTH];
+    for (int x = 0; x < DISPLAY_WIDTH; ++x) {
+      uint8_t const* col = fb + x * DISPLAY_HEIGHT + page * 8;
+      uint8_t bits = 0;
+      for (int j = 0; j < 8; ++j) bits |= (uint8_t) ((col[j] == COLOR_WHITE) << j);
+      row[x] = bits;
+    }
+    board_display_draw_line(page, row, sizeof(row));
+  }
+}
+#else
 static void draw_screen(uint8_t const* fb) {
   uint8_t const* p = fb;
   for (int y = 0; y < DISPLAY_WIDTH; ++y) {
@@ -260,9 +284,13 @@ static void draw_screen(uint8_t const* fb) {
     board_display_draw_line(y, cc, sizeof(cc));
   }
 }
+#endif
 
 // draw color bar
 static void drawBar(int y, int h, int color) {
+  // Clip: the default bar layout targets 135-row TFTs.
+  if (y >= DISPLAY_HEIGHT) return;
+  if (y + h > DISPLAY_HEIGHT) h = DISPLAY_HEIGHT - y;
   for (int x = 0; x < DISPLAY_WIDTH; ++x) {
     memset(frame_buf + x * DISPLAY_HEIGHT + y, color, h);
   }
@@ -276,9 +304,12 @@ void screen_draw_drag(void) {
 
   // Print title, version, banner.
   print_centered(DISPLAY_TITLE_Y, COLOR_WHITE, DISPLAY_TITLE, FONT_SIZE_LARGE);
-  print_centered(UF2_VERSION_BASE_Y, COLOR_PURPLE, UF2_VERSION_BASE, 1);
+  print_centered(UF2_VERSION_BASE_Y, VERSION_COLOR, UF2_VERSION_BASE, 1);
   print_centered(BANNER_TEXT_Y, COLOR_WHITE, BANNER_TEXT, 1);
 
+#ifdef DISPLAY_PIN_SDA
+  print_centered(BLE_OTA_Y, COLOR_WHITE, "USB DFU", FONT_SIZE_LARGE);
+#else
 #ifndef DRAG
 #define DRAG 70
 #endif
@@ -292,6 +323,7 @@ void screen_draw_drag(void) {
   print(22, DRAG - 12, COLOR_WHITE, "firmware.uf2", 1);
   print(160, DRAG - 12, COLOR_WHITE, UF2_VOLUME_LABEL, 1);
   #endif // NOLABELS
+#endif
 
   draw_screen(frame_buf);
 }
@@ -303,7 +335,7 @@ void screen_draw_ble(void) {
 
   // Print title, version, OTA, banner
   print_centered(DISPLAY_TITLE_Y, COLOR_WHITE, DISPLAY_TITLE, FONT_SIZE_LARGE);
-  print_centered(UF2_VERSION_BASE_Y, COLOR_PURPLE, UF2_VERSION_BASE, 1);
+  print_centered(UF2_VERSION_BASE_Y, VERSION_COLOR, UF2_VERSION_BASE, 1);
 #if defined(GFSK_DFU_REPEATER) && (GFSK_DFU_REPEATER == 1)
   print_centered(BLE_OTA_Y, COLOR_WHITE, "GFSK DFU", FONT_SIZE_LARGE);
 #else
@@ -322,18 +354,45 @@ void screen_draw_ble(void) {
 #include "gdfu_proxy.h"
 #include "screen_proxy_logic.h"
 
-// Live proxy page, the ESP32 proxy OLED layout at 2x on 240x135:
+// Live proxy page, the ESP32 proxy OLED layout (1x on a 128x64 OLED, 2x on a 240x135 TFT):
 //   title band | STATE*TARGET | (spacer) | freq bw | QUEUE:n/8 ERR:n | progress bar
 // No snprintf: it costs ~5 KB of newlib the image does not have.
 // A full redraw is 240x135x2 bytes over SPIM0 at 4 MHz, about 130 ms of
 // blocking. The radio sits on SPIM2 and holds a received frame in its FIFO
 // (DIO1 is a level), and the SoftDevice runs BLE from interrupts, so the
 // 2 s streaming throttle keeps this off the RF deadlines (2 s DATA ACK).
+// The OLED redraw is 8 pages over I2C at 400 kHz, about 25 ms.
+#ifdef DISPLAY_PIN_SDA
+#define PROXY_SCALE     1
+#define PROXY_TEXT_X    0
+#define PROXY_BAND_Y    2
+#define PROXY_BAND_H    12
+#define PROXY_TITLE_Y   4
+#define PROXY_STATE_Y   16
+#define PROXY_FREQ_Y    32
+#define PROXY_QUEUE_Y   40
+#define PROXY_BAR_X     0
+#define PROXY_BAR_Y     56
+#define PROXY_BAR_H     8
+#define PROXY_BAND_COLOR COLOR_WHITE
+#define PROXY_BODY_COLOR COLOR_BLACK
+#define PROXY_FILL_COLOR COLOR_WHITE
+#else
+#define PROXY_SCALE     2
 #define PROXY_TEXT_X    6
+#define PROXY_BAND_Y    0
 #define PROXY_BAND_H    30
+#define PROXY_TITLE_Y   7
+#define PROXY_STATE_Y   35
+#define PROXY_FREQ_Y    67
+#define PROXY_QUEUE_Y   87
 #define PROXY_BAR_X     6
 #define PROXY_BAR_Y     114
 #define PROXY_BAR_H     16
+#define PROXY_BAND_COLOR COLOR_GREEN
+#define PROXY_BODY_COLOR COLOR_BLUE
+#define PROXY_FILL_COLOR COLOR_ORANGE
+#endif
 #define PROXY_BAR_W     (DISPLAY_WIDTH - 2 * PROXY_BAR_X)
 
 static char* put_str(char* p, const char* s) {
@@ -358,9 +417,9 @@ static char* put_hex32(char* p, uint32_t v) {
 static void draw_proxy_page(const gdfu_proxy_status_t* st) {
   char line[40];
   char* p;
-  drawBar(0, PROXY_BAND_H, COLOR_GREEN);
-  drawBar(PROXY_BAND_H, DISPLAY_HEIGHT - PROXY_BAND_H, COLOR_BLUE);
-  print_centered(7, COLOR_BLACK, "GFSK DFU PROXY", 2);
+  drawBar(0, DISPLAY_HEIGHT, PROXY_BODY_COLOR);
+  drawBar(PROXY_BAND_Y, PROXY_BAND_H, PROXY_BAND_COLOR);
+  print_centered(PROXY_TITLE_Y, COLOR_BLACK, "GFSK DFU PROXY", PROXY_SCALE);
 
   p = line;
   if (st->last_error) {
@@ -372,7 +431,7 @@ static void draw_proxy_page(const gdfu_proxy_status_t* st) {
   p = put_str(p, " * ");
   p = st->target_id ? put_hex32(p, st->target_id) : put_str(p, "NONE");
   *p = 0;
-  print(PROXY_TEXT_X, 35, COLOR_WHITE, line, 2);
+  print(PROXY_TEXT_X, PROXY_STATE_Y, COLOR_WHITE, line, PROXY_SCALE);
 
   p = put_uint(line, st->frequency_hz / 1000000u, 1);
   *p++ = '.';
@@ -381,7 +440,7 @@ static void draw_proxy_page(const gdfu_proxy_status_t* st) {
   p = put_uint(p, st->rx_bandwidth_hz / 1000u, 1);
   p = put_str(p, "KHZ");
   *p = 0;
-  print(PROXY_TEXT_X, 67, COLOR_WHITE, line, 2);
+  print(PROXY_TEXT_X, PROXY_FREQ_Y, COLOR_WHITE, line, PROXY_SCALE);
 
   p = put_str(line, "QUEUE:");
   p = put_uint(p, st->queue_count, 1);
@@ -390,14 +449,14 @@ static void draw_proxy_page(const gdfu_proxy_status_t* st) {
   p = put_str(p, " ERR:");
   p = put_uint(p, st->error_count, 1);
   *p = 0;
-  print(PROXY_TEXT_X, 87, COLOR_WHITE, line, 2);
+  print(PROXY_TEXT_X, PROXY_QUEUE_Y, COLOR_WHITE, line, PROXY_SCALE);
 
-  // Progress bar: outline in white, fill in orange.
+  // Progress bar: white outline, PROXY_FILL_COLOR fill.
   uint32_t const fill = screen_proxy_progress_px(st->confirmed_bytes, st->total_bytes, PROXY_BAR_W);
   for (int x = PROXY_BAR_X; x < PROXY_BAR_X + PROXY_BAR_W; ++x) {
     uint8_t* col = frame_buf + x * DISPLAY_HEIGHT + PROXY_BAR_Y;
     int const inside = x - PROXY_BAR_X;
-    memset(col, (uint32_t) inside < fill ? COLOR_ORANGE : COLOR_BLACK, PROXY_BAR_H);
+    memset(col, (uint32_t) inside < fill ? PROXY_FILL_COLOR : COLOR_BLACK, PROXY_BAR_H);
     col[0] = COLOR_WHITE;
     col[PROXY_BAR_H - 1] = COLOR_WHITE;
     if (inside == 0 || inside == PROXY_BAR_W - 1) memset(col, COLOR_WHITE, PROXY_BAR_H);
@@ -410,10 +469,17 @@ static void draw_proxy_page(const gdfu_proxy_status_t* st) {
 #define PROXY_SPLASH_MS 5000
 static void draw_proxy_splash(void) {
   memset(frame_buf, COLOR_BLACK, sizeof(frame_buf));
+#ifdef DISPLAY_PIN_SDA
+  print_centered(12, COLOR_WHITE, "GFSK DFU PROXY", 1);
+  print_centered(28, COLOR_WHITE, UF2_VERSION_BASE, 1);
+  print_centered(40, COLOR_WHITE, "by kasvoton", 1);
+  print_centered(50, COLOR_WHITE, "meshcore.pt", 1);
+#else
   print_centered(20, COLOR_WHITE, "GFSK DFU PROXY", 3);
   print_centered(56, COLOR_WHITE, UF2_VERSION_BASE, 2);
   print_centered(84, COLOR_WHITE, "by kasvoton", 2);
   print_centered(104, COLOR_WHITE, "meshcore.pt", 2);
+#endif
   draw_screen(frame_buf);
 }
 
@@ -435,7 +501,7 @@ void screen_proxy_tick(uint32_t now_ms) {
   gdfu_proxy_status_t st;
   memset(&st, 0, sizeof(st)); // padding takes part in memcmp
   gdfu_proxy_status(&st);
-  // The ~130 ms SPI redraw blocks the loop: never start it while a frame is on
+  // The redraw (~130 ms SPI, ~25 ms I2C) blocks the loop: never start it while a frame is on
   // air or its ACK is due, or the ACK is missed and the chunk waits 2 s.
   if (st.rf_busy) return;
   st.rf_busy = false;

@@ -79,7 +79,7 @@ jobs:
         id: set-matrix
         working-directory: src/boards
         run: |
-          MATRIX_JSON=$(grep -lxE '[[:space:]]*CFLAGS[[:space:]]*\+=[[:space:]]*-DGFSK_DFU_REPEATER=1[[:space:]]*' */board.mk | cut -d/ -f1 | sort | jq -R -s -c 'split("\n")[:-1]')
+          MATRIX_JSON=$(grep -lxE -e '[[:space:]]*CFLAGS[[:space:]]*\+=[[:space:]]*-DGFSK_DFU_REPEATER=1[[:space:]]*' -e '[[:space:]]*GDFU_PROXY_BOARD[[:space:]]*=[[:space:]]*1[[:space:]]*' */board.mk | cut -d/ -f1 | sort | jq -R -s -c 'split("\n")[:-1]')
           [[ "$MATRIX_JSON" != '[]' ]]
           echo "matrix=$MATRIX_JSON"
           echo "matrix=$MATRIX_JSON" >> $GITHUB_OUTPUT
@@ -117,10 +117,13 @@ jobs:
         if [[ -n "$RELEASE_VERSION" ]]; then
           args+=("BUILD_VERSION=$RELEASE_VERSION")
         fi
-        for profile in 1 2 3; do
-          make "${args[@]}" "GDFU_PROFILE=$profile" all
-          make "${args[@]}" "GDFU_PROFILE=$profile" copy-artifact
-        done
+        # GFSK target images, unless the board only builds the proxy.
+        if grep -qxE '[[:space:]]*CFLAGS[[:space:]]*\+=[[:space:]]*-DGFSK_DFU_REPEATER=1[[:space:]]*' "src/boards/$BOARD/board.mk"; then
+          for profile in 1 2 3; do
+            make "${args[@]}" "GDFU_PROFILE=$profile" all
+            make "${args[@]}" "GDFU_PROFILE=$profile" copy-artifact
+          done
+        fi
         # Companion Bootloader image: one per board, profile chosen at runtime by the app.
         if grep -qxE '[[:space:]]*GDFU_PROXY_BOARD[[:space:]]*=[[:space:]]*1[[:space:]]*' "src/boards/$BOARD/board.mk"; then
           pargs=("BOARD=$BOARD" "GFSK_DFU_COMPANION=1")

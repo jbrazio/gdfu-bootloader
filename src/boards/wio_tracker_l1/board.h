@@ -45,6 +45,27 @@
 #define BUTTON_PULL           NRF_GPIO_PIN_PULLUP
 
 //--------------------------------------------------------------------+
+// Display: SH1106 128x64 OLED on I2C (pins and address from the MeshCore variant)
+//--------------------------------------------------------------------+
+#define DISPLAY_PIN_SDA       _PINNUM(0, 6)
+#define DISPLAY_PIN_SCL       _PINNUM(0, 5)
+#define DISPLAY_I2C_ADDR      0x3D
+#define DISPLAY_WIDTH         128
+#define DISPLAY_HEIGHT        64
+
+#define DISPLAY_TITLE         "TRACKER L1"
+#define FONT_SIZE_LARGE       2
+#define DISPLAY_TITLE_Y       0
+#define UF2_VERSION_BASE_Y    20
+#define BLE_OTA_Y             32
+#define BANNER_TEXT_Y         54
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
+#define BANNER_TEXT           "meshcore.pt"
+#else
+#define BANNER_TEXT           "github.com/oltaco"
+#endif
+
+//--------------------------------------------------------------------+
 // BLE OTA
 //--------------------------------------------------------------------+
 #define BLEDIS_MANUFACTURER   "Seeed"
@@ -62,5 +83,19 @@
 #define UF2_VOLUME_LABEL   "TRACKER L1"
 #define UF2_BOARD_ID       "TRACKER L1"
 #define UF2_INDEX_URL      "https://www.seeedstudio.com/"
+
+//--------------------------------------------------------------------+
+// Radio (SX1262) GFSK DFU configuration, pins from the MeshCore variant, not hardware-validated
+// Seeed Wio-SX1262 module: RXEN only (no TXEN), DIO2 RF switch, DIO3 TCXO 1.8 V
+//--------------------------------------------------------------------+
+#define SX1262_SPI_INSTANCE   2
+#define SX1262_CS_PIN         _PINNUM(1, 14)
+#define SX1262_RESET_PIN      _PINNUM(1, 7)
+#define SX1262_BUSY_PIN       _PINNUM(1, 10)
+#define SX1262_DIO1_PIN       _PINNUM(0, 7)
+#define SX1262_SCK_PIN        _PINNUM(0, 30)
+#define SX1262_MOSI_PIN       _PINNUM(0, 28)
+#define SX1262_MISO_PIN       _PINNUM(0, 3)
+#define SX1262_RXEN_PIN       _PINNUM(1, 8)
 
 #endif // _TRACKER_L1

@@ -326,13 +326,13 @@ static void check_dfu_mode(void) {
         bootloader_dfu_start(false, 3000, true);
       }
     } else {
-      #ifdef DISPLAY_PIN_SCK
+      #ifdef HAS_DISPLAY
         board_display_init();
         screen_draw_ble();
       #endif
       led_state(STATE_GFSK_ADVERTISING);
       bootloader_dfu_start(true, 0, false);
-      #ifdef DISPLAY_PIN_SCK
+      #ifdef HAS_DISPLAY
         board_display_teardown();
       #endif
     }
@@ -354,7 +354,7 @@ static void check_dfu_mode(void) {
     }
 #else
     if (_ota_dfu) {
-      #ifdef DISPLAY_PIN_SCK
+      #ifdef HAS_DISPLAY
         board_display_init();
         screen_draw_ble();
       #endif
@@ -486,7 +486,7 @@ uint64_t gdfu_proxy_random_u64(void) {
 }
 
 static void proxy_run(void) {
-  #ifdef DISPLAY_PIN_SCK
+  #ifdef HAS_DISPLAY
     board_display_init();
   #endif
   led_state(STATE_GFSK_ADVERTISING);
@@ -508,7 +508,7 @@ static void proxy_run(void) {
       led_state(connected ? STATE_BLE_CONNECTED : STATE_GFSK_ADVERTISING);
       was_connected = connected;
     }
-  #ifdef DISPLAY_PIN_SCK
+  #ifdef HAS_DISPLAY
     screen_proxy_tick(board_millis());
   #endif
   }

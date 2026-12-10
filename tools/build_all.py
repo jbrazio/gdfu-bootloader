@@ -14,6 +14,9 @@ build_format = '| {:32} | {:18} | {:5} | {:6} | {:6} |'
 build_separator = '-' * 74
 
 
+TARGET_RE = r"^\s*CFLAGS\s*\+=\s*-DGFSK_DFU_REPEATER=1\s*$"
+
+
 def build_board(target):
     board, profile = target
     # profile None = Companion Bootloader image (runtime profile selection).
@@ -66,8 +69,10 @@ if __name__ == '__main__':
     for entry in os.scandir("src/boards"):
         board_mk = Path(entry.path, "board.mk")
         # Same rule as the CI matrix grep (.github/workflows/githubci.yml)
-        if board_mk.is_file() and re.search(r"^\s*CFLAGS\s*\+=\s*-DGFSK_DFU_REPEATER=1\s*$", board_mk.read_text(), re.M):
-            all_boards.append(entry.name)
+        if board_mk.is_file():
+            text = board_mk.read_text()
+            if re.search(TARGET_RE, text, re.M) or re.search(r"^\s*GDFU_PROXY_BOARD\s*=\s*1\s*$", text, re.M):
+                all_boards.append(entry.name)
     all_boards.sort()
 
     print(build_separator)
@@ -77,7 +82,8 @@ if __name__ == '__main__':
     success_count = 0
     total_time = time.monotonic()
 
-    targets = [(board, profile) for board in all_boards for profile in (1, 2, 3)]
+    targets = [(board, profile) for board in all_boards for profile in (1, 2, 3)
+               if re.search(TARGET_RE, Path("src/boards", board, "board.mk").read_text(), re.M)]
     # Same rule as the CI workflow: GDFU_PROXY_BOARD = 1 in board.mk.
     targets += [(board, None) for board in all_boards
                 if re.search(r"^\s*GDFU_PROXY_BOARD\s*=\s*1\s*$", Path("src/boards", board, "board.mk").read_text(), re.M)]

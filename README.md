@@ -36,7 +36,7 @@ Boards that run the companion proxy bootloader:
 
 | Board | Radio | Image | Validation |
 | --- | --- | --- | --- |
-| Heltec T114 | SX1262 | `proxy-heltec_t114-<version>` | Hardware-validated |
+| Heltec T114 | SX1262 | `heltec_t114_companion-<version>` | Hardware-validated |
 
 For now the Heltec T114 is the only supported radio. One image covers the 433, 868 and 915 MHz profiles, but the board's antenna and RF front end decide which bands actually work.
 
@@ -90,7 +90,7 @@ make BOARD=heltec_t114 GFSK_DFU_TARGET=1 GDFU_PROFILE=2 all
 
 ### GDFU Proxy bootloader
 
-`GFSK_DFU_PROXY=1` builds the GDFU Proxy bootloader instead of the target one. The two flags are exclusive. Hold the DFU button while resetting and the board advertises as `GFSK DFU PROXY`, with the same BLE service as the ESP32 proxy; connect from the GDFU app and pick the target and radio profile there. The profile is not compiled in: one `proxy-<board>-<version>` image covers 433, 868 and 915 MHz, but the board's antenna and RF front end still decide which bands work. A plain reset runs the installed application as usual.
+`GFSK_DFU_PROXY=1` builds the GDFU Proxy bootloader instead of the target one. The two flags are exclusive. Hold the DFU button while resetting and the board advertises as `GFSK DFU PROXY`, with the same BLE service as the ESP32 proxy; connect from the GDFU app and pick the target and radio profile there. The profile is not compiled in: one `<board>_companion-<version>` image covers 433, 868 and 915 MHz, but the board's antenna and RF front end still decide which bands work. A plain reset runs the installed application as usual.
 
 What the proxy image does not have: file storage (the app shows no storage page), the UF2 drive (flash the board over SWD or with `adafruit-nrfutil` over USB serial), and the target receive path. Double reset or the serial `GPREGRET` magic still enters USB DFU to reflash the board. Boards with a screen show the proxy state, selected target, frequency, queue depth and update progress.
 

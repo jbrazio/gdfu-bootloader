@@ -31,13 +31,13 @@ class BootloaderMakeTests(unittest.TestCase):
         for profile, frequency in ((1, 433), (2, 868), (3, 915)):
             with self.subTest(profile=profile):
                 output = self.make_dry_run("GFSK_DFU_TARGET=1", f"GDFU_PROFILE={profile}", "BUILD_VERSION=gdfu-abcdef1")
-                self.assertIn(f"heltec_t114_bootloader-gdfu-abcdef1_{frequency}.out", output)
+                self.assertIn(f"heltec_t114_repeater-gdfu-abcdef1_{frequency}.out", output)
                 merged = subprocess.check_output(
                     ["make", "-Bn", "BOARD=heltec_t114", "GFSK_DFU_TARGET=1", f"GDFU_PROFILE={profile}",
                      "BUILD_VERSION=gdfu-abcdef1", "copy-artifact"],
                     cwd=Path(__file__).parents[1], text=True,
                 )
-                self.assertIn(f"heltec_t114_bootloader-gdfu-abcdef1_{frequency}_s140_6.1.1.hex", merged)
+                self.assertIn(f"heltec_t114_repeater-gdfu-abcdef1_{frequency}_s140_6.1.1.hex", merged)
 
     def test_target_and_proxy_flags_are_exclusive(self) -> None:
         result = subprocess.run(
@@ -60,7 +60,7 @@ class BootloaderMakeTests(unittest.TestCase):
             with self.subTest(profile=profile):
                 extra = [] if profile is None else [f"GDFU_PROFILE={profile}"]
                 output = self.make_dry_run("GFSK_DFU_PROXY=1", *extra, "BUILD_VERSION=2026.11.3")
-                self.assertIn("proxy-heltec_t114-2026.11.3.out", output)
+                self.assertIn("heltec_t114_companion-2026.11.3.out", output)
                 self.assertNotIn("_433", output)
                 self.assertIn("-DGFSK_DFU_PROXY=1", output)
                 self.assertNotIn("-DGFSK_DFU_TARGET", output)

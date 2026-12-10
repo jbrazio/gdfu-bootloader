@@ -20,7 +20,7 @@ def build_board(target):
     if profile is None:
         flags = ["GFSK_DFU_PROXY=1"]
         build_glob = f'_build/build-{board}-proxy-*/*.out'
-        label = f'proxy-{board}'
+        label = f'{board}_companion'
     else:
         flags = ["GFSK_DFU_TARGET=1", f"GDFU_PROFILE={profile}"]
         build_glob = f'_build/build-{board}-gfsk-profile{profile}-*/*.out'

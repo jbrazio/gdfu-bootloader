@@ -11,5 +11,5 @@ ifeq ($(GFSK_DFU_PROXY),1)
 CFLAGS += -DGFSK_DFU_PROXY=1
 endif
 
-# Ships a GDFU Proxy image (proxy-heltec_t114-<version>) in CI releases.
+# Ships a GDFU Proxy image (heltec_t114_companion-<version>) in CI releases.
 GDFU_PROXY_BOARD = 1

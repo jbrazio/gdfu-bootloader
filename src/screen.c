@@ -369,7 +369,7 @@ static void draw_proxy_page(const gdfu_proxy_status_t* st) {
   } else {
     p = put_str(p, st->flashing ? "FLASHING" : st->target_id ? "READY" : "IDLE");
   }
-  *p++ = '*';
+  p = put_str(p, " * ");
   p = st->target_id ? put_hex32(p, st->target_id) : put_str(p, "NONE");
   *p = 0;
   print(PROXY_TEXT_X, 35, COLOR_WHITE, line, 2);

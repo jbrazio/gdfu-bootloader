@@ -30,13 +30,13 @@ with tempfile.TemporaryDirectory() as directory:
 expected = sorted(
     mk.parent.name
     for mk in (root / "src/boards").glob("*/board.mk")
-    if re.search(r"^\s*CFLAGS\s*\+=\s*-DGFSK_DFU_TARGET=1\s*$", mk.read_text(), re.M)
+    if re.search(r"^\s*CFLAGS\s*\+=\s*-DGFSK_DFU_REPEATER=1\s*$", mk.read_text(), re.M)
 )
 assert boards == expected, (boards, expected)
 assert boards, "no GDFU boards selected"
 for board in boards:
     assert "#define SX1262_CS_PIN" in (root / "src/boards" / board / "board.h").read_text(), board
-assert 'args=("BOARD=$BOARD" "GFSK_DFU_TARGET=1")' in workflow
+assert 'args=("BOARD=$BOARD" "GFSK_DFU_REPEATER=1")' in workflow
 assert 'for profile in 1 2 3; do' in workflow
 assert 'make "${args[@]}" "GDFU_PROFILE=$profile" all' in workflow
 assert 'make "${args[@]}" "GDFU_PROFILE=$profile" copy-artifact' in workflow
@@ -84,8 +84,8 @@ proxy_boards = sorted(
 )
 assert proxy_boards == ["heltec_t114"], proxy_boards
 assert 'if grep -qxE' in workflow and 'GDFU_PROXY_BOARD' in workflow, "build job must detect proxy boards"
-assert 'pargs=("BOARD=$BOARD" "GFSK_DFU_PROXY=1")' in workflow
-assert "GFSK_DFU_PROXY=1" in (root / "tools/build_all.py").read_text()
+assert 'pargs=("BOARD=$BOARD" "GFSK_DFU_COMPANION=1")' in workflow
+assert "GFSK_DFU_COMPANION=1" in (root / "tools/build_all.py").read_text()
 print("PASS: CI builds the proxy image for", proxy_boards)
 for pattern in ("_bin/*_companion-*.zip", "_bin/*_companion-*.hex", "_bin/update-*_companion-*.uf2"):
     assert pattern in workflow, f"release must publish {pattern}"

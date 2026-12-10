@@ -16,13 +16,13 @@ build_separator = '-' * 74
 
 def build_board(target):
     board, profile = target
-    # profile None = GDFU Proxy image (runtime profile selection).
+    # profile None = Companion Bootloader image (runtime profile selection).
     if profile is None:
-        flags = ["GFSK_DFU_PROXY=1"]
+        flags = ["GFSK_DFU_COMPANION=1"]
         build_glob = f'_build/build-{board}-proxy-*/*.out'
         label = f'{board}_companion'
     else:
-        flags = ["GFSK_DFU_TARGET=1", f"GDFU_PROFILE={profile}"]
+        flags = ["GFSK_DFU_REPEATER=1", f"GDFU_PROFILE={profile}"]
         build_glob = f'_build/build-{board}-gfsk-profile{profile}-*/*.out'
         label = f'{board}_{(433, 868, 915)[profile - 1]}'
     start_time = time.monotonic()
@@ -66,7 +66,7 @@ if __name__ == '__main__':
     for entry in os.scandir("src/boards"):
         board_mk = Path(entry.path, "board.mk")
         # Same rule as the CI matrix grep (.github/workflows/githubci.yml)
-        if board_mk.is_file() and re.search(r"^\s*CFLAGS\s*\+=\s*-DGFSK_DFU_TARGET=1\s*$", board_mk.read_text(), re.M):
+        if board_mk.is_file() and re.search(r"^\s*CFLAGS\s*\+=\s*-DGFSK_DFU_REPEATER=1\s*$", board_mk.read_text(), re.M):
             all_boards.append(entry.name)
     all_boards.sort()
 

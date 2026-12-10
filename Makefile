@@ -49,13 +49,13 @@ BUILD_VERSION := $(BUILD_VERSION)
 GIT_SUBMODULE_VERSIONS :=
 BOOTLOADER_VERSION := $(BUILD_VERSION)
 
-ifdef GFSK_DFU_ENABLED
-$(error GFSK_DFU_ENABLED was renamed: use GFSK_DFU_TARGET=1 (target) or GFSK_DFU_PROXY=1 (proxy))
+ifneq ($(GFSK_DFU_ENABLED)$(GFSK_DFU_TARGET)$(GFSK_DFU_PROXY),)
+$(error GFSK_DFU_ENABLED, GFSK_DFU_TARGET and GFSK_DFU_PROXY were renamed: use GFSK_DFU_REPEATER=1 or GFSK_DFU_COMPANION=1)
 endif
-ifeq ($(GFSK_DFU_TARGET)$(GFSK_DFU_PROXY),11)
-$(error GFSK_DFU_TARGET and GFSK_DFU_PROXY are exclusive)
+ifeq ($(GFSK_DFU_REPEATER)$(GFSK_DFU_COMPANION),11)
+$(error GFSK_DFU_REPEATER and GFSK_DFU_COMPANION are exclusive)
 endif
-GFSK_DFU = $(if $(filter 1,$(GFSK_DFU_TARGET)$(GFSK_DFU_PROXY)),1)
+GFSK_DFU = $(if $(filter 1,$(GFSK_DFU_REPEATER)$(GFSK_DFU_COMPANION)),1)
 
 ifeq ($(GFSK_DFU),1)
 # Shared by target and proxy: SX1262 HAL, SPIM, direct-NVMC USB DFU path.
@@ -66,11 +66,11 @@ endif
 # compiled file name
 GDFU_PROFILE ?= 1
 GDFU_FREQUENCY = $(word $(GDFU_PROFILE),433 868 915)
-ifeq ($(GFSK_DFU_PROXY),1)
+ifeq ($(GFSK_DFU_COMPANION),1)
 # The proxy selects its profile at runtime: one image per board.
 OUT_NAME = $(BOARD)_companion-$(BUILD_VERSION)
 else
-OUT_NAME = $(BOARD)_repeater-$(BUILD_VERSION)$(if $(filter 1,$(GFSK_DFU_TARGET)),_$(GDFU_FREQUENCY))
+OUT_NAME = $(BOARD)_repeater-$(BUILD_VERSION)$(if $(filter 1,$(GFSK_DFU_REPEATER)),_$(GDFU_FREQUENCY))
 endif
 
 # merged file = compiled + sd
@@ -128,10 +128,10 @@ GDB_BMP = $(GDB) -ex 'target extended-remote $(BMP_PORT)' -ex 'monitor swdp_scan
 # Build directory
 BUILD = _build/build-$(BOARD)
 # Make doesn't track CFLAGS; keep GFSK and stock objects apart.
-ifeq ($(GFSK_DFU_TARGET),1)
+ifeq ($(GFSK_DFU_REPEATER),1)
 BUILD := $(BUILD)-gfsk
 endif
-ifeq ($(GFSK_DFU_PROXY),1)
+ifeq ($(GFSK_DFU_COMPANION),1)
 BUILD := $(BUILD)-proxy
 else ifneq ($(GDFU_PROFILE),)
 BUILD := $(BUILD)-profile$(GDFU_PROFILE)
@@ -185,11 +185,11 @@ C_SRC += src/radio/gdfu_frame.c \
          src/radio/gdfu_radio_port_nrf.c \
          $(NRFX_PATH)/drivers/src/nrfx_spim.c
 endif
-ifeq ($(GFSK_DFU_TARGET),1)
+ifeq ($(GFSK_DFU_REPEATER),1)
 C_SRC += src/radio/gdfu_state.c \
          src/radio/dfu_transport_radio.c
 endif
-ifeq ($(GFSK_DFU_PROXY),1)
+ifeq ($(GFSK_DFU_COMPANION),1)
 C_SRC += src/proxy/gdfu_proxy_state.c \
          src/proxy/gdfu_proxy.c \
          src/proxy/ble_proxy.c
@@ -242,7 +242,7 @@ else
 # pinconfig is required for 840 for CF2
 C_SRC += src/boards/$(BOARD)/pinconfig.c
 
-# USB Application ( CDC serial DFU, plus MSC + UF2 drive unless the proxy build )
+# USB Application ( CDC serial DFU, plus MSC + UF2 drive unless the Companion Bootloader build )
 C_SRC += \
 	src/usb/usb_desc.c \
 	src/usb/usb.c
@@ -256,8 +256,8 @@ C_SRC += \
 	$(TUSB_PATH)/class/cdc/cdc_device.c \
 	$(TUSB_PATH)/tusb.c
 
-# The proxy image has no room for the UF2 drive; USB serial DFU stays.
-ifeq ($(GFSK_DFU_PROXY),1)
+# The Companion Bootloader image has no room for the UF2 drive; USB serial DFU stays.
+ifeq ($(GFSK_DFU_COMPANION),1)
 CFLAGS += -DUSB_MSC_UF2=0
 else
 C_SRC += \

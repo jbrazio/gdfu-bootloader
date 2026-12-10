@@ -39,7 +39,7 @@ uint32_t dfu_transport_serial_close(void);
 uint32_t dfu_transport_ble_update_start(void);
 uint32_t dfu_transport_ble_close();
 
-#if defined(GFSK_DFU_TARGET) && (GFSK_DFU_TARGET == 1)
+#if defined(GFSK_DFU_REPEATER) && (GFSK_DFU_REPEATER == 1)
 uint32_t dfu_transport_radio_update_start(void);
 uint32_t dfu_transport_radio_close(void);
 #endif

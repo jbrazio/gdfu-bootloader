@@ -35,7 +35,7 @@
 #endif //BANNER_TEXT
 
 // Radio profile label, white on the black strip under the bottom bar (GFSK builds only). Default matches gdfu_config.h (433).
-#if defined(GFSK_DFU_TARGET) && (GFSK_DFU_TARGET == 1)
+#if defined(GFSK_DFU_REPEATER) && (GFSK_DFU_REPEATER == 1)
 #if defined(GDFU_PROFILE) && (GDFU_PROFILE == 2)
 #define PROFILE_TEXT "864.1 MHz"
 #elif defined(GDFU_PROFILE) && (GDFU_PROFILE == 3)
@@ -304,7 +304,7 @@ void screen_draw_ble(void) {
   // Print title, version, OTA, banner
   print_centered(DISPLAY_TITLE_Y, COLOR_WHITE, DISPLAY_TITLE, FONT_SIZE_LARGE);
   print_centered(UF2_VERSION_BASE_Y, COLOR_PURPLE, UF2_VERSION_BASE, 1);
-#if defined(GFSK_DFU_TARGET) && (GFSK_DFU_TARGET == 1)
+#if defined(GFSK_DFU_REPEATER) && (GFSK_DFU_REPEATER == 1)
   print_centered(BLE_OTA_Y, COLOR_WHITE, "GFSK DFU", FONT_SIZE_LARGE);
 #else
   print_centered(BLE_OTA_Y, COLOR_WHITE, "BLE OTA", FONT_SIZE_LARGE);
@@ -318,7 +318,7 @@ void screen_draw_ble(void) {
   draw_screen(frame_buf);
 }
 
-#if defined(GFSK_DFU_PROXY) && (GFSK_DFU_PROXY == 1)
+#if defined(GFSK_DFU_COMPANION) && (GFSK_DFU_COMPANION == 1)
 #include "gdfu_proxy.h"
 #include "screen_proxy_logic.h"
 

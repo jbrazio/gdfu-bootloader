@@ -4,14 +4,14 @@ Implementation boundary of the GFSK DFU bootloader on the target. Wire framing a
 
 ## Target and scope
 
-- Board: Heltec T114 (nRF52840 with SX1262), `BOARD=heltec_t114`. `GFSK_DFU_TARGET=1` compiles GFSK/USB; unset or `GFSK_DFU_TARGET=0` compiles stock OTAFIX BLE/USB DFU. `heltec_t114` is the only hardware-validated GFSK board. `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble` and `xiao_nrf52840_ble_sense` also define `SX1262_*` pins (from MeshCore variants) and build GFSK, but are untested on hardware. Other OTAFIX boards build stock BLE/USB only. Board notes: root README's supported-boards table. Optional `SX1262_RXEN_PIN` (high for RX, low for TX/sleep) and `SX1262_POWER_EN_PIN` (high before reset) cover non-T114 front ends; T114 defines neither.
+- Board: Heltec T114 (nRF52840 with SX1262), `BOARD=heltec_t114`. `GFSK_DFU_REPEATER=1` compiles GFSK/USB; unset or `GFSK_DFU_REPEATER=0` compiles stock OTAFIX BLE/USB DFU. `heltec_t114` is the only hardware-validated GFSK board. `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble` and `xiao_nrf52840_ble_sense` also define `SX1262_*` pins (from MeshCore variants) and build GFSK, but are untested on hardware. Other OTAFIX boards build stock BLE/USB only. Board notes: root README's supported-boards table. Optional `SX1262_RXEN_PIN` (high for RX, low for TX/sleep) and `SX1262_POWER_EN_PIN` (high before reset) cover non-T114 front ends; T114 defines neither.
 - Application images, or SoftDevice and/or bootloader images (never both kinds in one session). An application session never writes the SoftDevice, bootloader, bootloader config, MBR parameters, bootloader settings, or application-data pages. A SoftDevice/bootloader session stages the image in bank 0 (erasing the application) and the MBR installs it after reboot, as with stock serial DFU.
 - A received bootloader must contain the marker `GDFU-RF:b<GDFU_BOARD_ID>:p<GDFU_PROFILE>` of the running build. Only GFSK builds link the transport that carries it, so a stock BLE bootloader, another board or the other RF profile is NACKed 15 at `FINISH` and nothing is activated, unless `FINISH` carries the force bit for a deliberate downgrade.
 - Single bank: the new image overwrites the running application in place. An interrupted update leaves no valid application; there is no rollback. Recovery is a fresh update from byte zero.
 
-## GDFU Proxy bootloader
+## Companion Bootloader
 
-`GFSK_DFU_PROXY=1` replaces the target receive path with the proxy sender (`src/proxy/`). Entry rules are the DFU-mode ones below; the DFU button is the intended trigger. The proxy runs from `main.c` (`proxy_run`), never through the DFU engine, so it cannot write the application region. BLE: S140 peripheral named `GFSK DFU PROXY`, characteristics `0001`–`0032` of `gdfu-proxy/docs/PROTOCOL_BLE.md`, MTU 247; the file group `0040`–`0043` is absent. RF: profile and TX power come from `RADIO_CONFIG`/`TX_POWER` writes (boot: profile 1, 10 dBm, not persisted), rejected with `BUSY` during a session. Timings match the ESP32 proxy (START 15 s, SET_TX_POWER 10 s, DATA 2 s, FINISH 2 s per attempt, five attempts, 200 ms START backoff, 8-chunk queue, 15 s discovery TTL, 1 s discovery republish). Exit is a reset. The image drops the UF2 drive to fit 38 KB; CDC serial DFU remains for double reset and the `0x4E` magic. Host tests: `tests/test_gdfu_proxy.c`, `tests/test_gdfu_proxy_state.c`, `tests/test_gdfu_radio_hal.c`, `tests/test_screen_proxy.c`.
+`GFSK_DFU_COMPANION=1` replaces the target receive path with the proxy sender (`src/proxy/`). Entry rules are the DFU-mode ones below; the DFU button is the intended trigger. The proxy runs from `main.c` (`proxy_run`), never through the DFU engine, so it cannot write the application region. BLE: S140 peripheral named `GFSK DFU PROXY`, characteristics `0001`–`0032` of `gdfu-proxy/docs/PROTOCOL_BLE.md`, MTU 247; the file group `0040`–`0043` is absent. RF: profile and TX power come from `RADIO_CONFIG`/`TX_POWER` writes (boot: profile 1, 10 dBm, not persisted), rejected with `BUSY` during a session. Timings match the ESP32 proxy (START 15 s, SET_TX_POWER 10 s, DATA 2 s, FINISH 2 s per attempt, five attempts, 200 ms START backoff, 8-chunk queue, 15 s discovery TTL, 1 s discovery republish). Exit is a reset. The image drops the UF2 drive to fit 38 KB; CDC serial DFU remains for double reset and the `0x4E` magic. Host tests: `tests/test_gdfu_proxy.c`, `tests/test_gdfu_proxy_state.c`, `tests/test_gdfu_radio_hal.c`, `tests/test_screen_proxy.c`.
 
 ## Profile selection
 
@@ -70,18 +70,18 @@ Session timeouts mirror the RF contract: 30-second active-session timeout (fifte
 
 ```sh
 # GFSK/USB DFU
-make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_TARGET=1 GDFU_PROFILE=1 elf
-make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_TARGET=1 GDFU_PROFILE=2 elf
-make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_TARGET=1 GDFU_PROFILE=3 elf
+make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_REPEATER=1 GDFU_PROFILE=1 elf
+make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_REPEATER=1 GDFU_PROFILE=2 elf
+make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_REPEATER=1 GDFU_PROFILE=3 elf
 
-# GDFU Proxy bootloader (one image, profile chosen by the app)
-make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_PROXY=1 elf
+# Companion Bootloader (one image, profile chosen by the app)
+make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_COMPANION=1 elf
 # Stock OTAFIX BLE/USB DFU (default; explicit 0 is equivalent)
 make -C bootloader -B BOARD=heltec_t114 elf
-make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_TARGET=0 elf
+make -C bootloader -B BOARD=heltec_t114 GFSK_DFU_REPEATER=0 elf
 ```
 
-Needs `gcc-arm-none-eabi`. Outputs under `_build/build-heltec_t114-profile<N>/`: `heltec_t114_repeater-<git>.out` and `.hex`, `..._nosd.hex`, `update-..._nosd.uf2`, and the merged SoftDevice image `..._s140_6.1.1.hex` / `.zip` (MBR 2.4.1; the ZIP is built with adafruit-nrfutil, `--dev-type 0x0052 --dev-revision 52840`). CI builds the three GFSK profiles and the proxy image for `heltec_t114`; it never flashes hardware.
+Needs `gcc-arm-none-eabi`. Outputs under `_build/build-heltec_t114-profile<N>/`: `heltec_t114_repeater-<git>.out` and `.hex`, `..._nosd.hex`, `update-..._nosd.uf2`, and the merged SoftDevice image `..._s140_6.1.1.hex` / `.zip` (MBR 2.4.1; the ZIP is built with adafruit-nrfutil, `--dev-type 0x0052 --dev-revision 52840`). CI builds the three GFSK profiles and the Companion Bootloader image for `heltec_t114`; it never flashes hardware.
 
 ## Source and test ownership
 

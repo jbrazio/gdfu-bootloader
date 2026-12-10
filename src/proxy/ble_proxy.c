@@ -193,6 +193,13 @@ uint32_t ble_proxy_init(void)
   BLE_GAP_CONN_SEC_MODE_SET_OPEN(&sec_mode);
   APP_ERROR_CHECK(sd_ble_gap_device_name_set(&sec_mode, (const uint8_t *) PROXY_DEVICE_NAME, strlen(PROXY_DEVICE_NAME)));
 
+  // The companion firmware bonds the host to the factory address; reusing it
+  // makes the host hide the proxy from scans. Same +1 offset as Adafruit's DFU.
+  ble_gap_addr_t addr;
+  APP_ERROR_CHECK(sd_ble_gap_addr_get(&addr));
+  addr.addr[0] += 1;
+  APP_ERROR_CHECK(sd_ble_gap_addr_set(&addr));
+
   ble_gap_conn_params_t conn_params = {
     .min_conn_interval = MSEC_TO_UNITS(7.5, UNIT_1_25_MS),
     .max_conn_interval = MSEC_TO_UNITS(15, UNIT_1_25_MS),

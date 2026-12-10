@@ -8,6 +8,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 - Target images now use the name `<board>_repeater-<version>_<band>`, replacing `<board>_bootloader-<version>_<band>`. Companion Bootloader images now use `<board>_companion-<version>`, replacing `proxy-<board>-<version>`. The `update-*.uf2` files follow the same names.
 - Build flags renamed: `GFSK_DFU_TARGET` is now `GFSK_DFU_REPEATER` and `GFSK_DFU_PROXY` is now `GFSK_DFU_COMPANION`. The old names stop the build with a message naming the replacement. The bootloader port of the proxy is now called the Companion Bootloader.
+- The Companion Bootloader screen now puts spaces around the `*` in the status line, e.g. `IDLE * NONE`.
 
 ### Fixed
 

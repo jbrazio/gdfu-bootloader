@@ -168,6 +168,13 @@ class BootloaderMakeTests(unittest.TestCase):
         self.assertIn("-DUF2_VERSION='\"gdfu-", output)
         self.assertIn("-DBLEDIS_FW_VERSION='\"gdfu-", output)
 
+    def test_companion_keeps_uf2_version_marker(self) -> None:
+        # No ghostfat in the companion image: main.c's marker must survive -gc-sections (MeshCore bootloader.ver).
+        output = self.make_dry_run("GFSK_DFU_COMPANION=1")
+
+        self.assertNotIn("ghostfat.c", output)
+        self.assertIn("--undefined=uf2_version_marker", output)
+
     def test_t114_zero_selects_stock_ble_transport(self) -> None:
         output = self.make_dry_run("GFSK_DFU_REPEATER=0")
 

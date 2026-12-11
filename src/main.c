@@ -179,6 +179,12 @@ static void mbr_init_sd(void) {
 //--------------------------------------------------------------------+
 //
 //--------------------------------------------------------------------+
+#if defined(GFSK_DFU_COMPANION) && (GFSK_DFU_COMPANION == 1)
+// Without ghostfat's INFO_UF2.TXT, keep the marker that applications (MeshCore
+// getBootloaderVersion) scan flash for to report the bootloader version.
+const char uf2_version_marker[] = "UF2 Bootloader " UF2_VERSION_BASE "\r\n";
+#endif
+
 int main(void) {
   // Populate Boot Address and MBR Param into MBR if not already
   // MBR_BOOTLOADER_ADDR/MBR_PARAM_PAGE_ADDR are used if available, else UICR registers are used

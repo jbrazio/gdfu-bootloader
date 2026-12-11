@@ -259,6 +259,7 @@ C_SRC += \
 # The Companion Bootloader image has no room for the UF2 drive; USB serial DFU stays.
 ifeq ($(GFSK_DFU_COMPANION),1)
 CFLAGS += -DUSB_MSC_UF2=0
+LDFLAGS += -Wl,--undefined=uf2_version_marker
 else
 C_SRC += \
 	src/usb/msc_uf2.c \

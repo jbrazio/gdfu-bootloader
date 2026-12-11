@@ -19,6 +19,7 @@ All notable changes to this project are documented in this file. Format inspired
 ### Fixed
 
 - The Companion Bootloader now shows up in BLE scans when the phone or computer is already paired with the MeshCore companion firmware. It now advertises on the factory BLE address + 1, as the Adafruit DFU bootloader does.
+- `get bootloader.ver` in MeshCore reports the Companion Bootloader version again. It broke in 2026.12.1, when that image dropped the UF2 drive.
 
 ## [2026.12.2-rc1] - 2026-12-09
 

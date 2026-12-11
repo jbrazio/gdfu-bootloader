@@ -178,5 +178,18 @@ class RadioSourceTests(unittest.TestCase):
         self.assertIn("tx.payload[0] = GDFU_BOARD_ID;", src)
 
 
+    def test_usb_bootloader_only_update_keeps_application(self) -> None:
+        """Only a USB bootloader-only update over a valid app is staged; radio DFU keeps the erase."""
+        source = (Path(__file__).parents[1] / "lib/sdk11/components/libraries/bootloader_dfu/dfu_single_bank.c").read_text(encoding="utf-8")
+        guard = source[source.index("static uint32_t dfu_receive_addr"):]
+        self.assertIn("m_start_packet.dfu_update_mode != DFU_UPDATE_BL || is_ota() || !bootloader_app_is_valid()", guard)
+        self.assertIn("settings.bank_0_size == 0", guard)
+        self.assertIn("DFU_BL_STAGE_END", guard)
+        start = source[source.index("uint32_t dfu_start_pkt_handle"):]
+        self.assertLess(start.index("NRF_ERROR_INVALID_STATE"), start.index("dfu_receive_addr()"))
+        self.assertIn("dfu_cleared_func_app : dfu_cleared_func_none", start)
+        activate = source[source.index("static uint32_t dfu_activate_bl"):]
+        self.assertLess(activate.index("SD_MBR_COMMAND_COPY_BL"), activate.index("DFU_UPDATE_BOOT_COMPLETE"))
+
 if __name__ == "__main__":
     unittest.main()

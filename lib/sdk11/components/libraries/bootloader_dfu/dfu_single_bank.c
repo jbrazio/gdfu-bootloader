@@ -117,7 +117,7 @@ static void dfu_prepare_func_app_erase(uint32_t image_size)
 
     for ( uint32_t i = 0; i < dfu_image_page_count; i++ )
     {
-        uint32_t const addr = DFU_BANK_0_REGION_START + i * CODE_PAGE_SIZE;
+        uint32_t const addr = m_storage_handle_app.block_id + i * CODE_PAGE_SIZE;
         if ( nrfx_nvmc_page_erase(addr) != NRFX_SUCCESS )
         {
             m_dfu_state = DFU_STATE_INIT_ERROR;
@@ -138,6 +138,49 @@ static void dfu_cleared_func_app(void)
     dfu_update_status_t update_status = { 0 };
     update_status.status_code = DFU_BANK_0_ERASED;
     bootloader_dfu_update_process(update_status);
+}
+
+
+/**@brief Staged bootloader image. The application is untouched and stays valid. */
+static void dfu_cleared_func_none(void)
+{
+}
+
+
+/**@brief Where to receive the current image.
+ *
+ * @details A bootloader-only update over USB DFU is received into the free pages after a valid
+ *          application, so the application survives the update. Everything else is received at
+ *          bank 0, erasing the application. Radio DFU keeps the erase, because the GDFU app counts the
+ *          bootloader beaconing again after the update as success.
+ *
+ * ponytail: assumes the flash between the application's end and DFU_BL_STAGE_END holds no data.
+ *           True for MeshCore (InternalFS in the reserved area, EXTRAFS from 0xD4000); lower
+ *           DFU_BL_STAGE_END for an application that stores data further down.
+ */
+static uint32_t dfu_receive_addr(void)
+{
+    bootloader_settings_t settings;
+
+    if (m_start_packet.dfu_update_mode != DFU_UPDATE_BL || is_ota() || !bootloader_app_is_valid())
+    {
+        return DFU_BANK_0_REGION_START;
+    }
+
+    // UF2 and SWD installs record no application size.
+    bootloader_settings_get(&settings);
+    if (settings.bank_0_size == 0)
+    {
+        return DFU_BANK_0_REGION_START;
+    }
+
+    uint32_t const page_mask = CODE_PAGE_SIZE - 1;
+    uint32_t const start = (DFU_BANK_0_REGION_START + settings.bank_0_size + page_mask) & ~page_mask;
+    if (start + m_start_packet.bl_image_size > DFU_BL_STAGE_END)
+    {
+        return DFU_BANK_0_REGION_START;
+    }
+    return start;
 }
 
 
@@ -230,6 +273,21 @@ static uint32_t dfu_activate_bl(void)
 {
     dfu_update_status_t update_status;
 
+    if (m_storage_handle_app.block_id != DFU_BANK_0_REGION_START)
+    {
+        // The image sits after the application. Copy it into place now, as a UF2 update does.
+        // The settings stay untouched, so the application stays valid and no swap is pending.
+        sd_mbr_command_t command =
+        {
+            .command = SD_MBR_COMMAND_COPY_BL,
+            .params.copy_bl.bl_src = (uint32_t *)m_storage_handle_app.block_id,
+            .params.copy_bl.bl_len = m_start_packet.bl_image_size / sizeof(uint32_t)
+        };
+
+        // On success the MBR resets into the new bootloader and this never returns.
+        return sd_mbr_command(&command);
+    }
+
     update_status.status_code = DFU_UPDATE_BOOT_COMPLETE;
     update_status.app_crc     = m_image_crc;
     update_status.sd_size     = m_start_packet.sd_image_size;
@@ -318,9 +376,13 @@ uint32_t dfu_start_pkt_handle(dfu_update_packet_t * p_packet)
     {
         return NRF_ERROR_DATA_SIZE;
     }
+    if ( DFU_STATE_IDLE != m_dfu_state ) return NRF_ERROR_INVALID_STATE;
+
+    m_storage_handle_app.block_id = dfu_receive_addr();
     m_functions.prepare  = dfu_prepare_func_app_erase;
-    m_functions.cleared  = dfu_cleared_func_app;
-    
+    m_functions.cleared  = (m_storage_handle_app.block_id == DFU_BANK_0_REGION_START) ?
+                           dfu_cleared_func_app : dfu_cleared_func_none;
+
     if (IS_UPDATING_SD(m_start_packet))
     {
         m_functions.activate = dfu_activate_sd;
@@ -333,8 +395,6 @@ uint32_t dfu_start_pkt_handle(dfu_update_packet_t * p_packet)
     {
         m_functions.activate = dfu_activate_app;
     }
-
-    if ( DFU_STATE_IDLE != m_dfu_state ) return NRF_ERROR_INVALID_STATE;
 
     m_functions.prepare(m_image_size);
 
@@ -388,7 +448,7 @@ uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
             else
             {
 #if defined(GFSK_DFU) && (GFSK_DFU == 1)
-                uint32_t write_addr = DFU_BANK_0_REGION_START + m_data_received;
+                uint32_t write_addr = m_storage_handle_app.block_id + m_data_received;
                 uint32_t write_end  = write_addr + data_length;
 
                 if (write_end < write_addr ||
@@ -400,7 +460,7 @@ uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
                 nrfx_nvmc_words_write(write_addr, p_data, data_length / 4);
                 pstorage_callback_handler(mp_storage_handle_active, PSTORAGE_STORE_OP_CODE, NRF_SUCCESS, (uint8_t *) p_data, data_length);
 #else
-                flash_nrf5x_write(DFU_BANK_0_REGION_START + m_data_received, p_data, data_length, false);
+                flash_nrf5x_write(m_storage_handle_app.block_id + m_data_received, p_data, data_length, false);
                 pstorage_callback_handler(mp_storage_handle_active, PSTORAGE_STORE_OP_CODE, NRF_SUCCESS, (uint8_t *) p_data, data_length);
 #endif
             }
@@ -686,7 +746,7 @@ uint32_t dfu_bl_image_swap(void)
     {
         uint32_t bl_image_start = (bootloader_settings.sd_image_size == 0) ?
                                   DFU_BANK_0_REGION_START :
-                                  bootloader_settings.sd_image_start + 
+                                  bootloader_settings.sd_image_start +
                                   bootloader_settings.sd_image_size;
 
         sd_mbr_cmd.command               = SD_MBR_COMMAND_COPY_BL;

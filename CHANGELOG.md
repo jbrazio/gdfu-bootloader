@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Changed
 
+- Bootloader updates over USB serial DFU can now keep the installed firmware. Flash the new `_nosd.zip` release file, which holds the bootloader only. If the application is valid and leaves room below `0xD4000`, the bootloader keeps it. The `_s140_6.1.1.zip` file and every radio update still erase the application. The board must already run this bootloader.
 - The Companion Bootloader now advertises over BLE as `GDFU 0x<MAC>`, where `<MAC>` is its advertised BLE address, instead of `GFSK DFU PROXY`.
 - Target images now use the name `<board>_repeater-<version>_<band>`, replacing `<board>_bootloader-<version>_<band>`. Companion Bootloader images now use `<board>_companion-<version>`, replacing `proxy-<board>-<version>`. The `update-*.uf2` files follow the same names.
 - Build flags renamed: `GFSK_DFU_TARGET` is now `GFSK_DFU_REPEATER` and `GFSK_DFU_PROXY` is now `GFSK_DFU_COMPANION`. The old names stop the build with a message naming the replacement. The bootloader port of the proxy is now called the Companion Bootloader.

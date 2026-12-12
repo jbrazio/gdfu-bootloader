@@ -39,6 +39,20 @@ class BootloaderMakeTests(unittest.TestCase):
                 )
                 self.assertIn(f"heltec_t114_repeater-gdfu-abcdef1_{frequency}_s140_6.1.1.hex", merged)
 
+    def test_repeater_and_companion_ship_nosd_and_s140_files(self) -> None:
+        for flags, name in (
+            (["GFSK_DFU_REPEATER=1", "GDFU_PROFILE=1"], "heltec_t114_repeater-gdfu-abcdef1_433"),
+            (["GFSK_DFU_COMPANION=1"], "heltec_t114_companion-gdfu-abcdef1"),
+        ):
+            with self.subTest(name=name):
+                output = subprocess.check_output(
+                    ["make", "-Bn", "BOARD=heltec_t114", *flags, "BUILD_VERSION=gdfu-abcdef1", "copy-artifact"],
+                    cwd=Path(__file__).parents[1], text=True,
+                )
+                for artifact in (f"update-{name}_nosd.uf2", f"{name}_nosd.zip",
+                                 f"{name}_s140_6.1.1.hex", f"{name}_s140_6.1.1.zip"):
+                    self.assertIn(f"/{artifact} ", output)
+
     def test_target_and_proxy_flags_are_exclusive(self) -> None:
         result = subprocess.run(
             ["make", "-Bn", "BOARD=heltec_t114", "GFSK_DFU_REPEATER=1", "GFSK_DFU_COMPANION=1", "elf"],

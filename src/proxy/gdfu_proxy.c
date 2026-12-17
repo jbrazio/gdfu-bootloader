@@ -70,6 +70,18 @@ static uint8_t s_op_frame[GDFU_MAX_FRAME_SIZE];
 static uint8_t s_done_cmd;  // control op type that just completed (0 = none)
 static bool s_done_ok;
 static bool s_data_done_pending, s_data_done_ok;
+static uint32_t s_op_seq, s_op_offset; // header fields of the frame in s_op_frame
+static uint8_t s_op_flags;
+static uint8_t s_ack_caps;             // payload byte 0 of the ACK that ended the op
+
+// Fast link, agreed in SET_TX_POWER: TX without the TCXO restart, and DATA in
+// bursts of up to GDFU_WINDOW_FRAMES with one ACK each. Otherwise a burst is
+// one frame, as with every older bootloader.
+static bool s_fast;
+static uint8_t s_burst_next;    // queue index of the next frame in this burst
+static uint32_t s_burst_offset; // image offset of queue[0]
+static uint32_t s_burst_seq;    // sequence of queue[0] in this burst
+static uint8_t s_data_tx;       // DATA transmissions since the confirmed offset last moved
 
 static inline bool elapsed(uint32_t deadline) { return (int32_t)(s_now - deadline) >= 0; }
 
@@ -105,6 +117,7 @@ static int reinit_radio(uint8_t profile)
 static void cancel_rf_op(void)
 {
   s_op_kind = OP_NONE;
+  s_data_tx = 0;
   s_op_retry_at = 0;
   s_data_done_pending = false;
   s_cmd = CMD_NONE;
@@ -118,6 +131,7 @@ static void clear_transfer(void)
   s_queue_count = 0;
   s_accepted = s_confirmed = s_total = 0;
   s_power_synced = false;
+  s_fast = false;
   cancel_rf_op();
   gdfu_proxy_abort(&s_state);
 }
@@ -129,15 +143,16 @@ static bool op_arm(void)
   memset(&tx, 0, sizeof(tx));
   tx.type = (gdfu_packet_type_t) s_op_type;
   tx.profile = (gdfu_profile_id_t) s_profile;
+  tx.flags = s_op_flags;
   tx.target_id = s_state.selected_target;
   tx.session_id = s_state.session_id;
-  tx.sequence = s_state.next_sequence;
-  tx.offset = s_state.confirmed_offset;
+  tx.sequence = s_op_seq;
+  tx.offset = s_op_offset;
   tx.length = s_op_len;
   memcpy(tx.payload, s_op_payload, s_op_len);
   size_t frame_len = 0;
   if (!gdfu_frame_encode(&tx, s_op_frame, sizeof(s_op_frame), &frame_len)) return false;
-  if (gdfu_radio_tx_start(s_op_frame, frame_len) != GDFU_RADIO_DONE) return false;
+  if (gdfu_radio_tx_start_ex(s_op_frame, frame_len, s_fast) != GDFU_RADIO_DONE) return false;
   s_op_stage = STAGE_TX;
   s_op_deadline = s_now + s_op_timeout_ms;
   return true;
@@ -150,9 +165,48 @@ static bool send_frame(uint8_t type, const uint8_t *payload, uint16_t length, ui
   s_op_type = type;
   s_op_len = (payload != NULL) ? length : 0;
   if (s_op_len) memcpy(s_op_payload, payload, s_op_len);
+  s_op_seq = s_state.next_sequence;
+  s_op_offset = s_state.confirmed_offset;
+  s_op_flags = 0;
+  s_ack_caps = 0;
   s_op_timeout_ms = timeout_ms;
   s_op_max = max_tx;
   s_op_attempt = 1;
+  if (!op_arm())
+  {
+    s_op_kind = OP_NONE;
+    return false;
+  }
+  return true;
+}
+
+// Loads queue[s_burst_next] as the next DATA frame of the burst. MORE tells
+// the target another frame follows, so it stays silent. The init packet
+// (offset 0) always goes alone.
+static void load_burst_frame(void)
+{
+  uint8_t const i = s_burst_next++;
+  uint32_t offset = s_state.confirmed_offset;
+  for (uint8_t k = 0; k < i; ++k) offset += s_queue[k].length;
+  bool const more = s_fast && offset != 0u && i + 1u < s_queue_count && i + 1u < GDFU_WINDOW_FRAMES;
+  s_op_seq = s_burst_seq + i;
+  s_op_offset = offset;
+  s_op_flags = more ? GDFU_FLAG_MORE : 0u;
+  s_op_len = s_queue[i].length;
+  memcpy(s_op_payload, s_queue[i].data, s_op_len);
+}
+
+static bool start_data_burst(void)
+{
+  if (s_op_kind != OP_NONE) return false;
+  s_op_kind = OP_DATA;
+  s_op_type = GDFU_PKT_DATA;
+  s_op_timeout_ms = GDFU_DATA_RETRY_TIMEOUT_MS;
+  s_burst_seq = s_state.next_sequence;
+  s_burst_next = 0;
+  s_ack_caps = 0;
+  load_burst_frame();
+  s_data_tx++;
   if (!op_arm())
   {
     s_op_kind = OP_NONE;
@@ -180,6 +234,22 @@ static void op_finish(bool ok)
 static void op_fail_attempt(void)
 {
   s_error_count++;
+  if (s_op_kind == OP_DATA)
+  {
+    // Lost frame or ACK: resend the burst's last frame alone. The target
+    // ACKs it with its confirmed offset whether or not it already had it.
+    if (s_data_tx < GDFU_DATA_MAX_TX)
+    {
+      s_data_tx++;
+      s_op_flags = 0;
+      if (!op_arm()) op_finish(false);
+      return;
+    }
+    s_data_tx = 0; // the next round starts a fresh budget, as before
+    gdfu_proxy_note_retx(&s_state);
+    op_finish(false);
+    return;
+  }
   if (s_op_attempt < s_op_max)
   {
     s_op_attempt++;
@@ -237,6 +307,12 @@ static void service_rf_op(void)
       op_fail_attempt();
       return;
     }
+    if (r == GDFU_RADIO_DONE && (s_op_flags & GDFU_FLAG_MORE) != 0u)
+    {
+      load_burst_frame();
+      if (!op_arm()) op_fail_attempt();
+      return;
+    }
     if (r != GDFU_RADIO_DONE || gdfu_radio_rx_start() != GDFU_RADIO_DONE)
     {
       op_fail_attempt();
@@ -260,12 +336,15 @@ static void service_rf_op(void)
   {
     gdfu_frame_t rx;
     if (gdfu_frame_decode(rx_buf, rx_len, &rx) && rx.target_id == s_state.selected_target &&
-        rx.session_id == s_state.session_id && rx.sequence == s_state.next_sequence)
+        rx.session_id == s_state.session_id && rx.sequence == s_op_seq)
     {
       s_last_ack_rssi = rssi < 0 ? rssi : -1;
       if (rx.type == GDFU_PKT_ACK)
       {
+        // The ACK answers the burst's last frame; later bursts number on from it.
+        s_state.next_sequence = s_op_seq;
         gdfu_proxy_on_ack(&s_state, rx.session_id, rx.sequence, rx.offset, s_now);
+        s_ack_caps = rx.length > 0u ? rx.payload[0] : 0u;
         op_finish(true);
         return;
       }
@@ -314,10 +393,32 @@ static void service_radio(void)
       s_data_done_pending = false;
       if (s_data_done_ok)
       {
-        s_confirmed += s_queue[0].length;
-        memmove(&s_queue[0], &s_queue[1], (s_queue_count - 1u) * sizeof(chunk_t));
-        s_queue_count--;
-        publish_status(s_queue_count == GDFU_PROXY_QUEUE_CHUNKS ? GDFU_PROXY_STATUS_BUSY : GDFU_PROXY_STATUS_STREAMING);
+        // Drop every chunk the confirmed offset covers. It must land on a
+        // chunk boundary inside this burst.
+        uint32_t const start = s_burst_offset;
+        uint32_t end = start;
+        uint8_t done = 0;
+        while (done < s_burst_next && end + s_queue[done].length <= s_state.confirmed_offset) end += s_queue[done++].length;
+        if (end != s_state.confirmed_offset)
+        {
+          abort_session_over_rf(ERROR_RADIO);
+          return;
+        }
+        if (done > 0u)
+        {
+          s_data_tx = 0;
+          s_confirmed += end - start;
+          memmove(&s_queue[0], &s_queue[done], (s_queue_count - done) * sizeof(chunk_t));
+          s_queue_count -= done;
+          publish_status(s_queue_count == GDFU_PROXY_QUEUE_CHUNKS ? GDFU_PROXY_STATUS_BUSY : GDFU_PROXY_STATUS_STREAMING);
+        }
+        else if (s_data_tx >= GDFU_DATA_MAX_TX)
+        {
+          s_data_tx = 0;
+          gdfu_proxy_note_retx(&s_state);
+          s_state.last_error = ERROR_RADIO;
+          publish_status(GDFU_PROXY_STATUS_ERROR);
+        }
       }
       else
       {
@@ -332,7 +433,8 @@ static void service_radio(void)
 
   if (s_queue_count > 0)
   {
-    if (send_frame(GDFU_PKT_DATA, s_queue[0].data, s_queue[0].length, GDFU_DATA_RETRY_TIMEOUT_MS, GDFU_DATA_MAX_TX))
+    s_burst_offset = s_state.confirmed_offset;
+    if (start_data_burst())
     {
       service_rf_op();
       return;
@@ -355,7 +457,8 @@ static void service_radio(void)
   gdfu_frame_t bcn;
   if (gdfu_frame_decode(rx_buf, rx_len, &bcn) && bcn.type == GDFU_PKT_BEACON)
   {
-    gdfu_proxy_on_beacon(&s_state, bcn.target_id, bcn.profile, bcn.length ? bcn.payload[0] : 0u, rssi, s_now);
+    gdfu_proxy_on_beacon(&s_state, bcn.target_id, bcn.profile, bcn.length > 0u ? bcn.payload[0] : 0u,
+                         bcn.length > 1u ? bcn.payload[1] : 0u, rssi, s_now);
     publish_discovery();
   }
   s_rx_active = gdfu_radio_rx_start() == GDFU_RADIO_DONE; // keep listening
@@ -373,7 +476,11 @@ static void service_command_chain(void)
       case CMD_START_WAIT:
         if (ok)
         {
-          if (send_frame(GDFU_PKT_SET_TX_POWER, &s_tx_power, 1, GDFU_CONTROL_TIMEOUT_MS, GDFU_MAX_RETRIES))
+          // Offer the fast link only to a target whose beacon announced it;
+          // older bootloaders NACK a 2-byte SET_TX_POWER.
+          uint8_t const power[2] = { s_tx_power, GDFU_CAP_FAST_LINK };
+          bool const offer = (gdfu_proxy_target_caps(&s_state) & GDFU_CAP_FAST_LINK) != 0u;
+          if (send_frame(GDFU_PKT_SET_TX_POWER, power, offer ? 2u : 1u, GDFU_CONTROL_TIMEOUT_MS, GDFU_MAX_RETRIES))
           {
             s_cmd = CMD_SETPOWER_WAIT;
           }
@@ -396,6 +503,7 @@ static void service_command_chain(void)
         if (ok)
         {
           s_power_synced = true;
+          s_fast = (s_ack_caps & GDFU_CAP_FAST_LINK) != 0u;
           publish_status(GDFU_PROXY_STATUS_STREAMING);
         }
         else
@@ -536,6 +644,8 @@ void gdfu_proxy_start(void)
   s_last_ack_rssi = 0;
   s_error_count = 0;
   s_power_synced = false;
+  s_fast = false;
+  s_data_tx = 0;
   s_pending_cmd = 0;
   s_cmd = CMD_NONE;
   s_abort_on_disconnect = false;

@@ -24,7 +24,7 @@ class RadioSourceTests(unittest.TestCase):
         for token in (
             "GDFU_PKT_SET_TX_POWER",
             "gdfu_session_active(&m_session, frame.session_id)",
-            "frame.length != 1u",
+            "frame.length < 1u || frame.length > 2u",
             "gdfu_tx_power_valid(frame.payload[0])",
             "gdfu_radio_set_tx_power(frame.payload[0])",
             "gdfu_radio_set_tx_power(GDFU_DEFAULT_TX_POWER_DBM)",

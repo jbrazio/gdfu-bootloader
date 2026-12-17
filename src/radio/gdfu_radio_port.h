@@ -10,6 +10,8 @@
 
 int gdfu_port_init(void);                       // pins, SPI, hardware reset pulse
 void gdfu_port_delay_ms(uint32_t ms);
+void gdfu_port_delay_us(uint32_t us);
+uint32_t gdfu_port_micros(void);                // free-running, wraps
 bool gdfu_port_dio1(void);                      // IRQ line level
 void gdfu_port_front_end_rx(bool on);           // optional RXEN pin
 int gdfu_port_cmd_write(const uint8_t *cmd, size_t len);

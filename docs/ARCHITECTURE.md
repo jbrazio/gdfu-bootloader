@@ -11,7 +11,7 @@ App ──BLE GATT──▶ ESP32 proxy ──SX1262 GFSK, GDFU v1──▶ nRF5
 | Component | Owns |
 |---|---|
 | App ([gdfu](https://github.com/jbrazio/gdfu)) | Target selection, firmware source and package validation, transfer UI, cancel/recovery, offline storage. Speaks only BLE. |
-| Proxy ([gdfu-proxy](https://github.com/jbrazio/gdfu-proxy)) | BLE GATT server, SX1262 radio, target discovery, bounded queue, stop-and-wait RF forwarding, retries and deadlines, LittleFS package cache. Generates session IDs. |
+| Proxy ([gdfu-proxy](https://github.com/jbrazio/gdfu-proxy)) | BLE GATT server, SX1262 radio, target discovery, bounded queue, RF forwarding with one ACK per frame or per burst of 4, retries and deadlines, LittleFS package cache. Generates session IDs. |
 | Bootloader (this repository) | Target beaconing, GDFU receive state machine, flash erase/write, image validation, activation. Generates target IDs. Based on [OTAFIX](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX) (Adafruit nRF52 Bootloader lineage); `heltec_t114` (validated) and six other boards (build-only) build GFSK/USB with `GFSK_DFU_REPEATER=1`, or stock BLE/USB when unset or `0`. `GFSK_DFU_COMPANION=1` (exclusive with the repeater flag) builds the Companion Bootloader: the same BLE contract as the ESP32 proxy without the file group, the sender state machine from `gdfu-proxy` ported to C on the SX1262 HAL, runtime profile selection, no UF2 drive. It never touches the local application; USB serial DFU reflashes the board. Credits and licenses: root [README](../README.md#license). |
 | `tests/test-vectors.json` | Canonical codec vectors. The app and proxy carry copies; keep them identical. |
 
@@ -23,7 +23,7 @@ The proxy reports two byte counts. `acceptedBytes` counts bytes buffered by the 
 
 ## Backpressure
 
-The proxy queue holds 8 chunks (`MAX_QUEUE_CHUNKS`), 1,536 bytes at the 192-byte maximum payload. When full, the proxy rejects BLE writes with a busy response until space frees. The RF side is stop-and-wait: one unacknowledged DATA frame at a time. Queue capacity and RF in-flight window are separate.
+The proxy queue holds 8 chunks (`MAX_QUEUE_CHUNKS`), 1,536 bytes at the 192-byte maximum payload. When full, the proxy rejects BLE writes with a busy response until space frees. On the RF side the proxy has one unacknowledged DATA frame in flight, or a burst of 4 when both ends support the fast link ([protocol](PROTOCOL_DFU_GFSK.md#fast-link)). Queue capacity and RF in-flight window are separate.
 
 ## Update lifecycle
 

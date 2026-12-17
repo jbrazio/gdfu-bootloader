@@ -16,6 +16,12 @@ static size_t s_log_count;
 
 int gdfu_port_init(void) { return 0; }
 void gdfu_port_delay_ms(uint32_t ms) { (void) ms; }
+void gdfu_port_delay_us(uint32_t us) { (void) us; }
+uint32_t gdfu_port_micros(void)
+{
+    static uint32_t us;
+    return us += 100u;
+}
 bool gdfu_port_dio1(void) { return false; }
 void gdfu_port_front_end_rx(bool on) { (void) on; }
 

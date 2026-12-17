@@ -1,8 +1,10 @@
 import json
+import zlib
 from pathlib import Path
 import unittest
 
 from protocol import (
+    FLAG_MORE,
     Frame,
     FrameError,
     PacketType,
@@ -57,6 +59,16 @@ class FrameTests(unittest.TestCase):
             payload=b"\x16",
         )
         self.assertEqual(decode_frame(encode_frame(frame)), frame)
+
+    def test_more_flag_round_trips_and_other_flags_are_rejected(self) -> None:
+        """Catches the fast-link MORE flag being dropped, or unknown flags slipping through."""
+        frame = Frame(PacketType.DATA, Profile.MHZ_433, 0x01020304, 1, 7, 192, b"\xAA" * 4, FLAG_MORE)
+        self.assertEqual(decode_frame(encode_frame(frame)), frame)
+        raw = bytearray(encode_frame(frame))
+        raw[7] = 0x02
+        raw[-4:] = (zlib.crc32(bytes(raw[:-4])) & 0xFFFFFFFF).to_bytes(4, "big")
+        with self.assertRaisesRegex(FrameError, "flags"):
+            decode_frame(bytes(raw))
 
     def test_decode_frame_rejects_crc_corruption(self) -> None:
         """Catches accepting radio corruption as a valid DFU command."""

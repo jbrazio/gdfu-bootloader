@@ -22,6 +22,9 @@ extern uint32_t board_millis(void);
 
 static gdfu_session_t m_session;
 static bool m_done = false;
+// Fast link agreed in SET_TX_POWER: DATA replies skip the TCXO restart and the
+// proxy may send several DATA frames per ACK. Cleared with the session.
+static bool m_fast = false;
 static dfu_start_packet_t m_start_packet;
 
 static void dfu_cb_handler(uint32_t packet, uint32_t result, uint8_t *p_data)
@@ -157,42 +160,40 @@ static uint32_t process_data_payload(const uint8_t *payload, uint16_t length)
   return dfu_data_pkt_handle(&pkt);
 }
 
-static void send_ack(const gdfu_frame_t *rx, uint32_t confirmed_offset)
+// fast: answer without the TCXO restart; only for DATA in a fast-link session.
+static void send_reply(const gdfu_frame_t *rx, gdfu_packet_type_t type, uint32_t offset,
+                       const uint8_t *payload, uint16_t length, bool fast)
 {
   gdfu_frame_t tx;
   memset(&tx, 0, sizeof(tx));
-  tx.type = GDFU_PKT_ACK;
+  tx.type = type;
   tx.profile = GDFU_PROFILE;
   tx.target_id = rx->target_id;
   tx.session_id = rx->session_id;
   tx.sequence = rx->sequence;
-  tx.offset = confirmed_offset;
+  tx.offset = offset;
+  tx.length = length;
+  if (length > 0u)
+  {
+    memcpy(tx.payload, payload, length);
+  }
 
   uint8_t raw[GDFU_MAX_FRAME_SIZE];
   size_t len = 0;
   if (gdfu_frame_encode(&tx, raw, sizeof(raw), &len))
   {
-    gdfu_radio_send(raw, len, GDFU_DATA_ACK_TIMEOUT_MS);
+    gdfu_radio_send_ex(raw, len, GDFU_DATA_ACK_TIMEOUT_MS, fast);
   }
+}
+
+static void send_ack(const gdfu_frame_t *rx, uint32_t confirmed_offset)
+{
+  send_reply(rx, GDFU_PKT_ACK, confirmed_offset, NULL, 0u, false);
 }
 
 static void send_nack(const gdfu_frame_t *rx, gdfu_nack_code_t code)
 {
-  gdfu_frame_t tx;
-  memset(&tx, 0, sizeof(tx));
-  tx.type = GDFU_PKT_NACK;
-  tx.profile = GDFU_PROFILE;
-  tx.target_id = rx->target_id;
-  tx.session_id = rx->session_id;
-  tx.sequence = rx->sequence;
-  tx.offset = code;
-
-  uint8_t raw[GDFU_MAX_FRAME_SIZE];
-  size_t len = 0;
-  if (gdfu_frame_encode(&tx, raw, sizeof(raw), &len))
-  {
-    gdfu_radio_send(raw, len, GDFU_DATA_ACK_TIMEOUT_MS);
-  }
+  send_reply(rx, GDFU_PKT_NACK, code, NULL, 0u, false);
 }
 
 static void finish_ack_window(const gdfu_frame_t *finish, uint32_t confirmed_offset)
@@ -236,6 +237,7 @@ static void recover_session(void)
      * a full radio init reapplies the compiled default. */
     (void)gdfu_radio_init();
   }
+  m_fast = false;
   gdfu_session_recover(&m_session);
   gdfu_session_advertise(&m_session);
 }
@@ -249,8 +251,9 @@ static void send_beacon(uint32_t target_id)
   tx.target_id = target_id;
   tx.sequence = 0u;
   tx.offset = 0u;
-  tx.length = 1u;
+  tx.length = 2u;
   tx.payload[0] = GDFU_BOARD_ID;
+  tx.payload[1] = GDFU_CAP_FAST_LINK;
 
   uint8_t raw[GDFU_MAX_FRAME_SIZE];
   size_t len = 0;
@@ -380,6 +383,7 @@ uint32_t dfu_transport_radio_update_start(void)
         recover_session();
         continue;
       }
+      m_fast = false;
       send_ack(&frame, 0u);
       session_idle_ticks = 0;
       continue;
@@ -402,7 +406,9 @@ uint32_t dfu_transport_radio_update_start(void)
         send_nack(&frame, GDFU_NACK_SESSION);
         continue;
       }
-      if (frame.length != 1u || !gdfu_tx_power_valid(frame.payload[0]))
+      // [dBm] or [dBm][capabilities]; the second byte comes only from a
+      // proxy that saw GDFU_CAP_FAST_LINK in our beacon.
+      if (frame.length < 1u || frame.length > 2u || !gdfu_tx_power_valid(frame.payload[0]))
       {
         send_nack(&frame, GDFU_NACK_MALFORMED);
         continue;
@@ -412,19 +418,46 @@ uint32_t dfu_transport_radio_update_start(void)
         send_nack(&frame, GDFU_NACK_RADIO);
         continue;
       }
-      send_ack(&frame, m_session.confirmed_offset);
+      if (frame.length == 2u)
+      {
+        // Echo the capabilities we take on. This ACK still uses the old
+        // timing: the proxy switches only once it has it.
+        uint8_t const agreed = frame.payload[1] & GDFU_CAP_FAST_LINK;
+        send_reply(&frame, GDFU_PKT_ACK, m_session.confirmed_offset, &agreed, 1u, false);
+        m_fast = agreed != 0u;
+      }
+      else
+      {
+        send_ack(&frame, m_session.confirmed_offset);
+        m_fast = false;
+      }
       continue;
     }
 
     if (frame.type == GDFU_PKT_DATA)
     {
+      // Fast link: MORE means another DATA frame is already on its way, so
+      // stay silent and keep listening; the burst's last frame gets one ACK
+      // carrying the confirmed offset.
+      bool const more = m_fast && (frame.flags & GDFU_FLAG_MORE) != 0u;
       uint32_t const confirmed_offset = m_session.confirmed_offset;
       gdfu_data_result_t data_res = gdfu_session_data(&m_session, frame.session_id,
                                                       frame.sequence, frame.offset,
                                                       frame.length);
       if (data_res.result != GDFU_OK)
       {
-        send_nack(&frame, GDFU_NACK_SEQUENCE);
+        if (more)
+        {
+          continue;
+        }
+        if (m_fast && data_res.result == GDFU_ERR_OFFSET)
+        {
+          // An earlier frame of the burst was lost: report how far we got
+          // and the proxy resends from there.
+          send_reply(&frame, GDFU_PKT_ACK, m_session.confirmed_offset, NULL, 0u, true);
+          continue;
+        }
+        send_reply(&frame, GDFU_PKT_NACK, GDFU_NACK_SEQUENCE, NULL, 0u, m_fast);
         continue;
       }
       if (!data_res.duplicate)
@@ -436,7 +469,7 @@ uint32_t dfu_transport_radio_update_start(void)
           dfu_err = process_init_payload(frame.payload, frame.length);
           if (dfu_err != NRF_SUCCESS)
           {
-            send_nack(&frame, GDFU_NACK_FLASH);
+            send_reply(&frame, GDFU_PKT_NACK, GDFU_NACK_FLASH, NULL, 0u, m_fast);
             recover_session();
             continue;
           }
@@ -446,13 +479,16 @@ uint32_t dfu_transport_radio_update_start(void)
           dfu_err = process_data_payload(frame.payload, frame.length);
           if (dfu_err != NRF_SUCCESS && dfu_err != NRF_ERROR_INVALID_LENGTH)
           {
-            send_nack(&frame, GDFU_NACK_FLASH);
+            send_reply(&frame, GDFU_PKT_NACK, GDFU_NACK_FLASH, NULL, 0u, m_fast);
             recover_session();
             continue;
           }
         }
       }
-      send_ack(&frame, data_res.confirmed_offset);
+      if (!more)
+      {
+        send_reply(&frame, GDFU_PKT_ACK, data_res.confirmed_offset, NULL, 0u, m_fast);
+      }
       continue;
     }
 

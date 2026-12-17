@@ -29,8 +29,10 @@ int gdfu_radio_configure(uint8_t profile, uint8_t power)
   return 0;
 }
 uint8_t gdfu_radio_profile(void) { return s_profile; }
-int gdfu_radio_tx_start(const uint8_t *data, size_t length)
+static bool s_tx_fast;
+int gdfu_radio_tx_start_ex(const uint8_t *data, size_t length, bool fast)
 {
+  s_tx_fast = fast;
   memcpy(s_tx_frame, data, length);
   s_tx_len = length;
   s_tx_active = true;
@@ -382,6 +384,152 @@ static void test_data_retries_fast_then_errors(void)
   assert(last_tx().type == GDFU_PKT_ABORT);
 }
 
+// Target announcing GDFU_CAP_FAST_LINK; returns the session id once streaming.
+static uint64_t bring_up_fast(bool target_agrees)
+{
+  const uint8_t beacon[2] = { 1, GDFU_CAP_FAST_LINK };
+  inject(GDFU_PKT_BEACON, 0xAABBCCDDu, 0, 0, 0, beacon, 2);
+  select_target(0xAABBCCDDu);
+  cmd(GDFU_PROXY_CMD_START_DFU, NULL, 0);
+  gdfu_proxy_poll(++now);
+  gdfu_frame_t f = last_tx();
+  uint64_t sid = f.session_id;
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 0, NULL, 0);
+
+  // The offer rides on SET_TX_POWER, still with the old timing.
+  f = last_tx();
+  assert(f.type == GDFU_PKT_SET_TX_POWER && f.length == 2 && f.payload[0] == 10 && f.payload[1] == GDFU_CAP_FAST_LINK);
+  assert(!s_tx_fast);
+  finish_tx();
+  const uint8_t agreed = GDFU_CAP_FAST_LINK;
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 0, &agreed, target_agrees ? 1 : 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_STREAMING);
+  return sid;
+}
+
+static void test_legacy_target_gets_single_frames(void)
+{
+  reset_all();
+  bring_up_streaming(0); // beacon without capabilities: 1-byte SET_TX_POWER (asserted inside)
+  uint8_t chunk[192] = {0};
+  for (int i = 0; i < 3; ++i) gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+  gdfu_proxy_poll(++now);
+  int before = s_tx_count;
+  finish_tx();
+  assert(s_tx_count == before); // waits for the ACK, no second frame
+  gdfu_frame_t f = last_tx();
+  assert(f.flags == 0 && !s_tx_fast);
+
+  // A target that saw the offer but sent no capabilities back stays on the old link.
+  reset_all();
+  uint64_t sid = bring_up_fast(false);
+  (void) sid;
+  gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, 14);
+  gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+  gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+  gdfu_proxy_poll(++now);
+  before = s_tx_count;
+  finish_tx();
+  assert(s_tx_count == before && last_tx().flags == 0 && !s_tx_fast);
+}
+
+static void test_fast_link_bursts_with_one_ack(void)
+{
+  reset_all();
+  uint64_t sid = bring_up_fast(true);
+  uint8_t chunk[192];
+  memset(chunk, 0x5A, sizeof(chunk));
+  gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, 14); // init packet
+  for (int i = 0; i < 7; ++i) gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+
+  // The init packet goes alone, without the TCXO restart.
+  gdfu_proxy_poll(++now);
+  gdfu_frame_t f = last_tx();
+  assert(f.type == GDFU_PKT_DATA && f.offset == 0 && f.flags == 0 && s_tx_fast);
+  int before = s_tx_count;
+  finish_tx();
+  assert(s_tx_count == before);
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 14, NULL, 0);
+  assert(confirmed() == 14);
+
+  // The rest go in bursts of GDFU_WINDOW_FRAMES; only the last frame asks for an ACK.
+  assert(GDFU_WINDOW_FRAMES == 4);
+  gdfu_proxy_poll(++now);
+  uint32_t const seq0 = last_tx().sequence;
+  assert(seq0 == f.sequence + 1);
+  for (int i = 0; i < 4; ++i)
+  {
+    f = last_tx();
+    assert(f.type == GDFU_PKT_DATA && f.sequence == seq0 + (uint32_t) i && f.offset == 14u + 192u * (uint32_t) i);
+    assert(f.flags == (i < 3 ? GDFU_FLAG_MORE : 0));
+    finish_tx();
+  }
+  before = s_tx_count;
+  gdfu_proxy_poll(++now);
+  assert(s_tx_count == before); // waiting for the ACK
+
+  // An ACK echoing an earlier frame of the burst is stray and changes nothing.
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, seq0, 14 + 192, NULL, 0);
+  assert(confirmed() == 14);
+
+  // Frame 3 was lost: the target confirms two, and the proxy resends from there.
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, seq0 + 3, 14 + 2 * 192, NULL, 0);
+  assert(confirmed() == 14 + 2 * 192);
+  gdfu_proxy_status_t st;
+  gdfu_proxy_status(&st);
+  assert(st.queue_count == 5);
+  gdfu_proxy_poll(++now);
+  for (int i = 0; i < 4; ++i)
+  {
+    f = last_tx();
+    assert(f.offset == 14u + 192u * (uint32_t)(2 + i) && f.sequence == seq0 + 4 + (uint32_t) i);
+    assert(f.flags == (i < 3 ? GDFU_FLAG_MORE : 0));
+    finish_tx();
+  }
+
+  // The ACK is lost: after 100 ms the last frame goes again, alone, same sequence.
+  before = s_tx_count;
+  tick(GDFU_DATA_RETRY_TIMEOUT_MS + 1);
+  assert(s_tx_count == before + 1);
+  gdfu_frame_t poll = last_tx();
+  assert(poll.sequence == f.sequence && poll.offset == f.offset && poll.flags == 0);
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, poll.sequence, 14 + 6 * 192, NULL, 0);
+  assert(confirmed() == 14 + 6 * 192);
+  gdfu_proxy_status(&st);
+  assert(st.queue_count == 1 && status_byte() == GDFU_PROXY_STATUS_STREAMING);
+
+  // The last chunk goes alone (nothing queued behind it).
+  gdfu_proxy_poll(++now);
+  f = last_tx();
+  assert(f.offset == 14 + 6 * 192 && f.flags == 0);
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 14 + 7 * 192, NULL, 0);
+  gdfu_proxy_status(&st);
+  assert(confirmed() == 14 + 7 * 192 && st.queue_count == 0);
+
+  // FINISH uses the fast timing too.
+  cmd(GDFU_PROXY_CMD_FINISH_DFU, NULL, 0);
+  gdfu_proxy_poll(++now);
+  assert(last_tx().type == GDFU_PKT_FINISH && s_tx_fast);
+}
+
+static void test_fast_link_ack_outside_burst_aborts(void)
+{
+  reset_all();
+  uint64_t sid = bring_up_fast(true);
+  uint8_t chunk[192] = {0};
+  gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, 14);
+  gdfu_proxy_poll(++now);
+  gdfu_frame_t f = last_tx();
+  finish_tx();
+  // Offset mid-chunk: the queue no longer maps to the image, so give up.
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 10, NULL, 0);
+  gdfu_proxy_poll(++now);
+  assert(last_tx().type == GDFU_PKT_ABORT);
+}
+
 static void test_start_timeout_retries_and_reports(void)
 {
   reset_all();
@@ -523,6 +671,9 @@ int main(void)
   test_happy_path_streams_and_finishes();
   test_queue_backpressure();
   test_data_retries_fast_then_errors();
+  test_legacy_target_gets_single_frames();
+  test_fast_link_bursts_with_one_ack();
+  test_fast_link_ack_outside_burst_aborts();
   test_start_timeout_retries_and_reports();
   test_nack_during_start_reports_target_code();
   test_abort_while_negotiating_sends_rf_abort();

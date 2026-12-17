@@ -160,6 +160,32 @@ void gdfu_port_delay_ms(uint32_t ms)
   nrf_delay_ms(ms);
 }
 
+void gdfu_port_delay_us(uint32_t us)
+{
+  nrf_delay_us(us);
+}
+
+// Microseconds from the 64 MHz DWT cycle counter, accumulated so the result
+// wraps at 2^32 like any free-running clock. Callers compare differences over
+// a few milliseconds; a gap of more than 67 s between calls loses time once.
+uint32_t gdfu_port_micros(void)
+{
+  static uint32_t last_cycles, cycles_left, micros;
+  if ((DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) == 0u)
+  {
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CYCCNT = 0u;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    last_cycles = 0u;
+  }
+  uint32_t const now = DWT->CYCCNT;
+  cycles_left += now - last_cycles;
+  last_cycles = now;
+  micros += cycles_left / 64u;
+  cycles_left %= 64u;
+  return micros;
+}
+
 bool gdfu_port_dio1(void)
 {
   return nrf_gpio_pin_read(SX1262_DIO1_PIN) != 0;

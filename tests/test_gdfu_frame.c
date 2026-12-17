@@ -47,6 +47,14 @@ int main(void)
   assert(frame.type == GDFU_PKT_SET_TX_POWER);
   assert(frame.length == 1u && frame.payload[0] == 22u);
 
+  // MORE (bit 0) survives a round trip; any other flag bit is rejected.
+  frame.flags = GDFU_FLAG_MORE;
+  assert(gdfu_frame_encode(&frame, out_buf, sizeof(out_buf), &out_len));
+  assert(gdfu_frame_decode(out_buf, out_len, &frame) && frame.flags == GDFU_FLAG_MORE);
+  frame.flags = 0x02u;
+  assert(gdfu_frame_encode(&frame, out_buf, sizeof(out_buf), &out_len));
+  assert(!gdfu_frame_decode(out_buf, out_len, &frame));
+
   uint8_t corrupt[sizeof(valid_hex)];
   memcpy(corrupt, valid_hex, sizeof(valid_hex));
   corrupt[sizeof(valid_hex) - 1] ^= 0x01;

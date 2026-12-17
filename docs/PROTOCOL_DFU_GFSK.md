@@ -32,7 +32,7 @@ All profiles use the same modulation. A target accepts `START` only on its compi
 
 Both ends apply the mandatory SX126x TX modulation errata workaround (register `0x0889` bit 2) and RX gain boost (`0x08AC = 0x96`). `CalibrateImage` uses the 430–440 MHz coefficients for profile 1 and the 863–870 MHz coefficients for profile 2.
 
-TX power is session-bound: the proxy sends `SET_TX_POWER` with one unsigned byte, 10–22 inclusive, after the `START` ACK. The target applies it only while a receiving session is active and reverts to the compiled 10 dBm default on every recovery. It changes TX power only, never profile or frequency.
+TX power is session-bound: the proxy sends `SET_TX_POWER` with one unsigned byte, 10–22 inclusive, after the `START` ACK. A second byte, when present, offers the fast link (see Fast link). The target applies it only while a receiving session is active and reverts to the compiled 10 dBm default on every recovery. It changes TX power only, never profile or frequency.
 
 ## PHY packet versus GDFU frame
 
@@ -52,7 +52,7 @@ The PHY packet length and PHY CRC are radio machinery, not GDFU fields. The PHY 
 | 4 | 1 | protocol version, `1` |
 | 5 | 1 | packet type |
 | 6 | 1 | profile ID |
-| 7 | 1 | flags, must be zero; nonzero is rejected |
+| 7 | 1 | flags: bit 0 is `MORE` (see Fast link); every other bit must be zero |
 | 8 | 4 | target ID |
 | 12 | 8 | session ID |
 | 20 | 4 | sequence |
@@ -61,7 +61,7 @@ The PHY packet length and PHY CRC are radio machinery, not GDFU fields. The PHY 
 | 30 | 0–192 | payload |
 | last 4 | 4 | CRC32 (IEEE 802.3 / zlib, big-endian, over all preceding bytes) |
 
-The decoder rejects frames shorter than 34 bytes, wrong magic, wrong version, nonzero flags, a declared length above 192, a length that does not match the actual byte count, trailing data, and CRC32 mismatch.
+The decoder rejects frames shorter than 34 bytes, wrong magic, wrong version, any flag bit other than `MORE`, a declared length above 192, a length that does not match the actual byte count, trailing data, and CRC32 mismatch.
 
 ID rules:
 
@@ -74,18 +74,18 @@ ID rules:
 
 | Value | Type | Payload / behavior |
 |---:|---|---|
-| 1 | `BEACON` | One-byte board ID, listed under Board IDs. Older bootloaders send an empty payload, which receivers read as board 0, unknown. Receivers ignore extra bytes. Sent every 5 s while the target is advertising. Carries the target ID and the compiled profile in the header. |
+| 1 | `BEACON` | `[board ID][capabilities]`. The board ID is listed under Board IDs. Capability bit 0 is `GDFU_CAP_FAST_LINK` (see Fast link). Older bootloaders send only the board ID, or an empty payload, which receivers read as board 0, unknown. Receivers ignore extra bytes. Sent every 5 s while the target is advertising. Carries the target ID and the compiled profile in the header. |
 | 2 | `START` | 16-byte packed Nordic `dfu_start_packet_t` (little-endian struct; see Application metadata). Target validates target ID, profile, mode, and sizes, then erases before acknowledging. |
 | 3 | `READY` | Reserved value. No current sender: `START` acceptance is the `ACK`. |
 | 4 | `DATA` | Image byte range at exact `offset`. Offset zero carries the init packet. The receiver writes only fresh in-order data. |
-| 5 | `ACK` | Echoed sequence; offset field is the confirmed image offset (init packet included). |
+| 5 | `ACK` | Echoed sequence; offset field is the confirmed image offset (init packet included). Empty payload, except the `SET_TX_POWER` ACK described under Fast link. |
 | 6 | `NACK` | Echoed sequence; offset field is the error code. The sender retries only the permitted frame. |
 | 7 | `STATUS` | Reserved value. Not currently sent. |
 | 8 | `FINISH` | Empty payload, or one byte with bit 0 set to activate a bootloader without the GFSK marker (a deliberate downgrade, for example to OTAFIX). Requests postvalidation and activation. |
 | 9 | `COMPLETE` | Reserved value. No current sender: `FINISH` success is an `ACK`, after which the target boots the application. |
 | 10 | `ABORT` | Empty payload. Target acknowledges, clears volatile session state, and returns to advertising. |
 | 11 | `ERROR` | Reserved value. Failures use `NACK`. |
-| 12 | `SET_TX_POWER` | One unsigned dBm byte, 10–22 inclusive, session-bound. Proxy sends it after the `START` ACK; the target ACKs only after the SX1262 accepts the new power. Only after this ACK does the proxy report `STREAMING` on BLE. |
+| 12 | `SET_TX_POWER` | One unsigned dBm byte, 10–22 inclusive, session-bound, optionally followed by a capabilities byte (see Fast link). Proxy sends it after the `START` ACK; the target ACKs only after the SX1262 accepts the new power. Only after this ACK does the proxy report `STREAMING` on BLE. |
 
 Decoders accept all twelve values (the reference codec in `tests/protocol.py` and both C implementations), but current firmware emits only `BEACON`, `START`, `DATA`, `FINISH`, `ABORT`, `SET_TX_POWER`, `ACK`, and `NACK`.
 
@@ -110,7 +110,7 @@ The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/bo
 
 - `START` is accepted only while the target is advertising, only for the current target ID and the compiled profile, and only with a nonzero session ID. A wrong profile answers `NACK` 2; a `START` while another session is still open answers `NACK` 14 (a retried `START` for the already-open session is re-ACKed instead). Frames of any type for another target ID are dropped silently. A `START` received while advertising first resets the single-bank DFU core, so a stale half-written session cannot corrupt the fresh one.
 - Every frame after `START` must carry the active session ID; mismatch answers `NACK` 4. Any frame carrying the active session ID resets the target's idle clock.
-- `DATA` is accepted only at `offset == confirmed_offset`. A duplicate of the most recent `DATA` (same sequence and offset) is re-ACKed without a flash write or progress advance. Other unexpected offsets or sequences answer `NACK` 6 and never alter flash state.
+- `DATA` is accepted only at `offset == confirmed_offset`. A duplicate of the most recent `DATA` (same sequence and offset) is re-ACKed without a flash write or progress advance. Other unexpected offsets or sequences answer `NACK` 6 and never alter flash state. On a fast link the target answers an unexpected offset with an `ACK` carrying its confirmed offset instead, so the proxy resends from there.
 - The first `DATA` at offset zero carries the Nordic init packet. Later `DATA` carries application bytes and must have a payload length that is a multiple of 4; senders pad the final chunk with `0xFF`.
 - `FINISH`: the target verifies the final image CRC16 and the metadata. Success answers `ACK`, activates the image, and reboots into the application. Failure answers `NACK` 9 and recovers.
 - `ABORT`: the target answers `ACK` and recovers. Recovery clears volatile session state, invalidates image markers, reapplies the compiled 10 dBm default, and returns to advertising for a fresh offset-zero `START`.
@@ -120,7 +120,8 @@ The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/bo
 | Stage | Value |
 |---|---|
 | Beacon interval | 5 s, advertising only |
-| `DATA` ACK deadline | Proxy: 100 ms per stage (`GDFU_DATA_RETRY_TIMEOUT_MS`, transmit window and ACK window), up to `GDFU_DATA_MAX_TX = 40` total transmissions, about 5 s. A `DATA` round trip takes under 15 ms. Target: 2 s receive window per idle tick (`GDFU_DATA_ACK_TIMEOUT_MS`). |
+| `DATA` ACK deadline | Proxy: 100 ms per stage (`GDFU_DATA_RETRY_TIMEOUT_MS`, transmit window and ACK window), up to `GDFU_DATA_MAX_TX = 40` transmissions without progress, about 5 s. A `DATA` round trip takes under 15 ms. Target: 2 s receive window per idle tick (`GDFU_DATA_ACK_TIMEOUT_MS`). |
+| Reply turnaround | Old timing: the replying radio restarts its TCXO (5 ms) before it transmits, so a reply starts about 8 ms after the frame it answers. Fast link: 3 ms (`GDFU_FAST_TURNAROUND_US`). |
 | `SET_TX_POWER` ACK deadline | 10 s per attempt, up to `GDFU_MAX_RETRIES = 5` total transmissions. The target re-applies the same power and re-ACKs a duplicate. |
 | `FINISH` ACK deadline | 2 s per attempt (`GDFU_FINISH_ACK_TIMEOUT_MS`), up to `GDFU_MAX_RETRIES = 5` total transmissions. The target re-ACKs a duplicate `FINISH` for 12 s after the first (`GDFU_FINISH_ACK_WINDOW_MS`). |
 | `ABORT` ACK deadline | 10 s. A BLE-initiated `ABORT` is a single best-effort transmission; the disconnect-recovery `ABORT` uses up to `GDFU_MAX_RETRIES` total transmissions. |
@@ -128,7 +129,51 @@ The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/bo
 | Active-session timeout | 30-second active-session timeout without valid peer traffic, enforced on both proxy and target |
 | Retry budget | `GDFU_MAX_RETRIES = 5` is the proxy's maximum-attempt limit for control frames: `START` gets five total transmissions, including the initial transmission (four retransmissions). `DATA` uses `GDFU_DATA_MAX_TX = 40` total transmissions per frame. |
 
-The RF in-flight window is one frame: the proxy sends one `DATA` frame and waits for its `ACK` before the next. The 8-chunk proxy queue measured in chunks is BLE-side buffering, separate from this window ([BLE protocol](https://github.com/jbrazio/gdfu-proxy/blob/master/docs/PROTOCOL_BLE.md)).
+Without the fast link, the RF in-flight window is one frame: the proxy sends one `DATA` frame and waits for its `ACK` before the next. With it, the window is `GDFU_WINDOW_FRAMES = 4` frames. The 8-chunk proxy queue is BLE-side buffering, separate from this window ([BLE protocol](https://github.com/jbrazio/gdfu-proxy/blob/master/docs/PROTOCOL_BLE.md)).
+
+## Fast link
+
+The fast link makes two changes. Both ends must support it, and the proxy turns it on per session.
+
+- **TCXO kept running.** The SX1262 normally stops its TCXO in standby, and restarting it takes 5 ms. A fast-link radio stays in `STDBY_XOSC` and sets `SetRxTxFallbackMode` to `STDBY_XOSC`, so a reply can start 3 ms after the frame it answers instead of about 8 ms.
+- **Windowed `DATA`.** The proxy sends up to `GDFU_WINDOW_FRAMES` (4) `DATA` frames back to back, and the target answers the last one only.
+
+### Agreement
+
+1. A target that supports the fast link sets bit 0 (`GDFU_CAP_FAST_LINK`) in the second byte of its `BEACON` payload.
+2. A proxy that saw the bit sends `SET_TX_POWER` as `[dBm][capabilities]` with bit 0 set. It never sends the second byte to a target that did not announce it, because older targets `NACK` a 2-byte `SET_TX_POWER` with 5.
+3. The target applies the power and answers `ACK` with a 1-byte payload that holds the capabilities it takes on. It sends this `ACK` with the old timing, then switches.
+4. The proxy switches when that `ACK` has bit 0 set. An `ACK` without a payload, or a lost one, leaves the session on the old link; a retried `SET_TX_POWER` gets its `ACK` with the old timing again.
+
+Fast link lasts for one session. `ABORT`, `FINISH`, a timeout and every other recovery end it.
+
+### Radio timing
+
+Every radio that supports the fast link keeps its TCXO running in every state except sleep, so it is ready to receive about 0.1 ms after its own transmission. Older peers are not, and need about 6 ms. To keep them working, a new radio transmits with the old timing (`STDBY_RC` before `SetTx`, so the TCXO restarts first) unless the session runs on the fast link. On the fast link:
+
+- The proxy sends every frame without the TCXO restart, no sooner than `GDFU_FAST_TURNAROUND_US` (3 ms) after the end of the frame it answers.
+- The target sends its `DATA` replies the same way. Replies to control frames (`START`, `SET_TX_POWER`, `FINISH`, `ABORT`) keep the old timing.
+
+### Windowed `DATA`
+
+- The proxy sets header flag `MORE` on every `DATA` frame of a burst except the last. Sequence numbers rise by one per frame. A burst never crosses the end of the queued data, and the init packet (offset 0) always goes alone.
+- The target keeps its receiver running between frames. It writes each in-order frame and stays silent while `MORE` is set. It answers the frame without `MORE` with an `ACK` that echoes that frame's sequence and carries its confirmed offset.
+- The target drops a frame that arrives out of order, because an earlier one was lost, and writes nothing. If that frame lacks `MORE`, the `ACK` reports the confirmed offset and the proxy goes back to it.
+- If no `ACK` comes within 100 ms, the proxy resends the burst's last frame alone, with the same sequence and offset. The target `ACK`s it with its confirmed offset, whether it is a duplicate, the missing frame, or out of order.
+- The proxy drops every queued chunk the confirmed offset covers. An offset that does not fall on a chunk boundary of the burst ends the session with `ABORT`.
+- `GDFU_DATA_MAX_TX` counts transmissions without progress, which are the first frame of each burst and every resend. Forty in a row report error 13, as on the old link.
+
+The app keeps 8 chunks unconfirmed, so bursts of 4 let it refill half the queue over BLE while the other half is on air.
+
+### Compatibility
+
+| Proxy | Target | Link |
+|---|---|---|
+| fast link | fast link | fast link |
+| fast link | older | old: 1-byte `SET_TX_POWER`, one frame per `ACK`, TCXO restart before every transmission |
+| older | fast link | old: no capabilities byte, so the target keeps the old timing and answers every frame |
+
+ESP32 proxies with an SX1276 radio never offer the fast link.
 
 ## Application metadata and init/data mapping
 

@@ -51,6 +51,12 @@ typedef enum
 // marker (e.g. a stock BLE/OTAFIX downgrade). The target loses radio DFU.
 #define GDFU_FINISH_FORCE_BL 0x01u
 
+// Header flags (byte 7). MORE: on DATA in a fast-link session, another DATA
+// frame follows straight away, so the target stays silent. Decoders reject
+// every other bit.
+#define GDFU_FLAG_MORE 0x01u
+#define GDFU_FLAGS_KNOWN GDFU_FLAG_MORE
+
 typedef struct
 {
   gdfu_packet_type_t type;

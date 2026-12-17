@@ -152,7 +152,7 @@ Run host-side protocol and session tests without target hardware:
 
 ```bash
 cc -Isrc/radio tests/test_gdfu_frame.c src/radio/gdfu_frame.c -o /tmp/gdfu-frame-test && /tmp/gdfu-frame-test
-cc -Isrc/radio tests/test_gdfu_state.c src/radio/gdfu_state.c -o /tmp/gdfu-state-test && /tmp/gdfu-state-test
+cc -Isrc/radio tests/test_gdfu_state.c src/radio/gdfu_state.c src/radio/gdfu_radio_profile.c -o /tmp/gdfu-state-test && /tmp/gdfu-state-test
 python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 

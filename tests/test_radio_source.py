@@ -201,5 +201,11 @@ class RadioSourceTests(unittest.TestCase):
         self.assertIn("if (bl_only)", body)
         self.assertIn("return NRF_ERROR_NOT_SUPPORTED;", body[body.index("if (bl_only)"):])
 
+    def test_usb_staging_area_ends_below_zephcore_settings(self) -> None:
+        """ZephCore keeps NVS settings at 0xD0000-0xD4000 on every nRF52840 board; a staged bootloader must not reach them."""
+        source = (Path(__file__).parents[1] / "lib/sdk11/components/libraries/bootloader_dfu/dfu_types.h").read_text(encoding="utf-8")
+        self.assertIn("#define DFU_BL_STAGE_END            0x000D0000", source)
+        self.assertNotIn("0x000D4000", source)
+
 if __name__ == "__main__":
     unittest.main()

@@ -33,7 +33,7 @@ The bootloader owns the SX1262 over SPI (pins in each board's `board.h`, e.g. `s
 
 Two checks bound every session:
 
-1. Transport check (`dfu_transport_radio.c`): the update mode must be `0x04` (application), `0x01` (SoftDevice) or `0x03` (SoftDevice and bootloader); The transport refuses `0x02` alone (bootloader-only, the `_nosd` package), because USB stages that image after the application while the radio transport validates at bank 0. Each declared size must be non-zero exactly when its mode bit is set, the application size must be zero in SoftDevice/bootloader mode, and each size is bounded (`DFU_IMAGE_MAX_SIZE_FULL`, bootloader `DFU_BL_IMAGE_MAX_SIZE`).
+1. Transport check (`dfu_transport_radio.c`): the update mode must be `0x04` (application), `0x01` (SoftDevice) or `0x03` (SoftDevice and bootloader). The transport refuses `0x02` alone (bootloader-only, the `_nosd` package), because USB stages that image after the application while the radio transport validates at bank 0. Each declared size must be non-zero exactly when its mode bit is set, the application size must be zero in SoftDevice/bootloader mode, and each size is bounded (`DFU_IMAGE_MAX_SIZE_FULL`, bootloader `DFU_BL_IMAGE_MAX_SIZE`).
 2. DFU-core check (`dfu_single_bank.c`): image sizes must be word-aligned, and the total image size must not exceed `DFU_IMAGE_MAX_SIZE_FULL = (0xF4000 − 0x26000) − 0xA000 = 0xC4000` bytes (s140 6.1.1; the start follows the installed SoftDevice) (application region minus the 40 KiB application-data reserve).
 
 Violations answer `NACK` 8 before anything is erased.

@@ -155,8 +155,9 @@ static void dfu_cleared_func_none(void)
  *          only USB reaches the staged path; radio bootloader updates ship with the SoftDevice.
  *
  * ponytail: assumes the flash between the application's end and DFU_BL_STAGE_END holds no data.
- *           True for MeshCore (InternalFS in the reserved area, EXTRAFS from 0xD4000); lower
- *           DFU_BL_STAGE_END for an application that stores data further down.
+ *           Checked 2026-12-17: ZephCore NVS starts at 0xD0000, MeshCore EXTRAFS at 0xD4000,
+ *           Adafruit and Meshtastic InternalFS at 0xED000. Lower DFU_BL_STAGE_END for an
+ *           application that stores data further down.
  */
 static uint32_t dfu_receive_addr(void)
 {

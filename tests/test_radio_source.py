@@ -191,5 +191,15 @@ class RadioSourceTests(unittest.TestCase):
         activate = source[source.index("static uint32_t dfu_activate_bl"):]
         self.assertLess(activate.index("SD_MBR_COMMAND_COPY_BL"), activate.index("DFU_UPDATE_BOOT_COMPLETE"))
 
+    def test_radio_rejects_bootloader_only_packages(self) -> None:
+        """A _nosd package is a USB path: over radio it is refused before the erase, never staged."""
+        source = (Path(__file__).parents[1] / "src" / "radio" / "dfu_transport_radio.c").read_text(encoding="utf-8")
+        body = source[source.index("static uint32_t process_start_payload"):source.index("static uint32_t process_init_payload")]
+        self.assertIn("bool const bl_only = (mode == DFU_UPDATE_BL);", body)
+        self.assertIn("if (!app_only && !sd_bl)", body)
+        self.assertLess(body.index("bl_only"), body.index("return dfu_start_pkt_handle(&pkt);"))
+        self.assertIn("if (bl_only)", body)
+        self.assertIn("return NRF_ERROR_NOT_SUPPORTED;", body[body.index("if (bl_only)"):])
+
 if __name__ == "__main__":
     unittest.main()

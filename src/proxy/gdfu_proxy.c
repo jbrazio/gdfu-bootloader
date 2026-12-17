@@ -332,7 +332,7 @@ static void service_radio(void)
 
   if (s_queue_count > 0)
   {
-    if (send_frame(GDFU_PKT_DATA, s_queue[0].data, s_queue[0].length, GDFU_DATA_ACK_TIMEOUT_MS, GDFU_MAX_RETRIES))
+    if (send_frame(GDFU_PKT_DATA, s_queue[0].data, s_queue[0].length, GDFU_DATA_RETRY_TIMEOUT_MS, GDFU_DATA_MAX_TX))
     {
       service_rf_op();
       return;

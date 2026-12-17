@@ -120,13 +120,13 @@ The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/bo
 | Stage | Value |
 |---|---|
 | Beacon interval | 5 s, advertising only |
-| `DATA` ACK deadline | 2 s per stage (transmit window and ACK window) |
+| `DATA` ACK deadline | Proxy: 100 ms per stage (`GDFU_DATA_RETRY_TIMEOUT_MS`, transmit window and ACK window), up to `GDFU_DATA_MAX_TX = 40` total transmissions, about 5 s. A `DATA` round trip takes under 15 ms. Target: 2 s receive window per idle tick (`GDFU_DATA_ACK_TIMEOUT_MS`). |
 | `SET_TX_POWER` ACK deadline | 10 s per attempt, up to `GDFU_MAX_RETRIES = 5` total transmissions. The target re-applies the same power and re-ACKs a duplicate. |
 | `FINISH` ACK deadline | 2 s per attempt (`GDFU_FINISH_ACK_TIMEOUT_MS`), up to `GDFU_MAX_RETRIES = 5` total transmissions. The target re-ACKs a duplicate `FINISH` for 12 s after the first (`GDFU_FINISH_ACK_WINDOW_MS`). |
 | `ABORT` ACK deadline | 10 s. A BLE-initiated `ABORT` is a single best-effort transmission; the disconnect-recovery `ABORT` uses up to `GDFU_MAX_RETRIES` total transmissions. |
 | `START` ACK deadline | 15 s; proxy code starts at attempt 1 and re-arms only while `attempt < GDFU_MAX_RETRIES`, so `GDFU_MAX_RETRIES = 5` permits five total transmissions, 200 ms apart after failed attempts. The target ACKs only after flash erase; this cannot accommodate the estimated 16.7 s erase for a maximum `0xC4000` image. |
 | Active-session timeout | 30-second active-session timeout without valid peer traffic, enforced on both proxy and target |
-| Retry budget | `GDFU_MAX_RETRIES = 5` is the proxy's maximum-attempt limit: `DATA` and `START` get five total transmissions per frame, including the initial transmission (four retransmissions). |
+| Retry budget | `GDFU_MAX_RETRIES = 5` is the proxy's maximum-attempt limit for control frames: `START` gets five total transmissions, including the initial transmission (four retransmissions). `DATA` uses `GDFU_DATA_MAX_TX = 40` total transmissions per frame. |
 
 The RF in-flight window is one frame: the proxy sends one `DATA` frame and waits for its `ACK` before the next. The 8-chunk proxy queue measured in chunks is BLE-side buffering, separate from this window ([BLE protocol](https://github.com/jbrazio/gdfu-proxy/blob/master/docs/PROTOCOL_BLE.md)).
 

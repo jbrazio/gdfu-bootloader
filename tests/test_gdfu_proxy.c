@@ -357,24 +357,26 @@ static void test_queue_backpressure(void)
   assert(accepted() == 8 * 192);
 }
 
-static void test_data_retries_five_times_then_errors(void)
+static void test_data_retries_fast_then_errors(void)
 {
   reset_all();
   bring_up_streaming(192);
   uint8_t chunk[192] = {0};
   gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
   int before = s_tx_count;
-  for (int attempt = 0; attempt < 5; ++attempt)
+  for (int attempt = 0; attempt < (int) GDFU_DATA_MAX_TX; ++attempt)
   {
     gdfu_proxy_poll(++now);
     finish_tx();
-    tick(GDFU_DATA_ACK_TIMEOUT_MS + 1);
+    // Not yet: the ACK window is 100 ms, not the target's 2 s receive window.
+    if (attempt + 1 < (int) GDFU_DATA_MAX_TX) assert(status_byte() != GDFU_PROXY_STATUS_ERROR);
+    tick(GDFU_DATA_RETRY_TIMEOUT_MS + 1);
   }
-  // Five transmissions, then the round fails with radio error 13. Like the ESP32
+  // GDFU_DATA_MAX_TX transmissions, then the round fails with radio error 13. Like the ESP32
   // proxy, the head chunk stays queued and a new round starts until the app
   // aborts or the session expires.
   assert(status_byte() == GDFU_PROXY_STATUS_ERROR && last_error() == 13);
-  assert(s_tx_count - before >= 5 && s_tx_count - before <= 6);
+  assert(s_tx_count - before >= (int) GDFU_DATA_MAX_TX && s_tx_count - before <= (int) GDFU_DATA_MAX_TX + 1);
   cmd(GDFU_PROXY_CMD_ABORT, NULL, 0);
   gdfu_proxy_poll(++now);
   assert(last_tx().type == GDFU_PKT_ABORT);
@@ -520,7 +522,7 @@ int main(void)
   test_rejected_inputs_change_nothing();
   test_happy_path_streams_and_finishes();
   test_queue_backpressure();
-  test_data_retries_five_times_then_errors();
+  test_data_retries_fast_then_errors();
   test_start_timeout_retries_and_reports();
   test_nack_during_start_reports_target_code();
   test_abort_while_negotiating_sends_rf_abort();

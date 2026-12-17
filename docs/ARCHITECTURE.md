@@ -34,7 +34,7 @@ The proxy queue holds 8 chunks (`MAX_QUEUE_CHUNKS`), 1,536 bytes at the 192-byte
 5. First DATA at offset zero carries the Nordic init packet (device type, revision, SoftDevice list, final image CRC16). Later DATA carries image bytes.
 6. The proxy sends `FINISH` (2 s ACK window per attempt, five total transmissions). The target verifies CRC16 and metadata, ACKs `FINISH`, then boots the application. For a SoftDevice/bootloader image it also requires the GFSK marker (below), then reboots, lets the MBR install the new SoftDevice and bootloader, and comes back beaconing with no application.
 
-Timeouts: DATA ACK 2 s; control frames 10 s; START ACK 15 s; session expiry 30 s without valid peer traffic; the proxy's `GDFU_MAX_RETRIES = 5` allows five total transmissions for retryable frames, including the initial one. Error codes and state machine: [GDFU RF protocol](PROTOCOL_DFU_GFSK.md).
+Timeouts: DATA ACK 100 ms per attempt on the proxy, up to 40 total transmissions (about 5 s), and a 2 s receive window on the target; control frames 10 s; START ACK 15 s; session expiry 30 s without valid peer traffic; the proxy's `GDFU_MAX_RETRIES = 5` allows five total transmissions for control frames, including the initial one. Error codes and state machine: [GDFU RF protocol](PROTOCOL_DFU_GFSK.md).
 
 ## Flash layout (nRF52840 target)
 

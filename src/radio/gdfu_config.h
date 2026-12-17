@@ -26,6 +26,11 @@
 #define GDFU_DEFAULT_TX_POWER_DBM 10u
 #define GDFU_MIN_TX_POWER_DBM 10u
 #define GDFU_MAX_TX_POWER_DBM 22u
+// Floor and default are a protocol guarantee: SET_TX_POWER and the HAL refuse anything below the
+// floor, and every (re)init returns to the default. Keep the floor at 10 dBm.
+_Static_assert(GDFU_MIN_TX_POWER_DBM == 10u, "GDFU TX power floor is 10 dBm");
+_Static_assert(GDFU_DEFAULT_TX_POWER_DBM >= GDFU_MIN_TX_POWER_DBM && GDFU_DEFAULT_TX_POWER_DBM <= GDFU_MAX_TX_POWER_DBM,
+               "GDFU default TX power must sit inside [min, max]");
 
 // With no START received in this window, a target with a valid app reboots into it.
 #ifndef GDFU_IDLE_TIMEOUT_MS

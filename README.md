@@ -77,6 +77,23 @@ All profiles use GFSK at 80 kbps, 28 kHz deviation, 187.2 kHz RX bandwidth, and 
 make BOARD=heltec_t114 GFSK_DFU_REPEATER=1 GDFU_PROFILE=2 all
 ```
 
+A repeater keeps that band for life. The radio code refuses any other profile at runtime, so nothing a proxy sends can retune it; only a new bootloader image changes the band. The same code keeps TX power between 10 and 22 dBm, and a session that asks for less is refused. The Companion Bootloader is the exception: it follows the profile and power the app selects.
+
+### Updating an installed bootloader
+
+Each release ships two DFU packages per board and band. Which one to use depends on how you reach the board.
+
+| Path | Package | Firmware afterwards |
+| --- | --- | --- |
+| Radio, through a GDFU proxy and the app | `<board>_repeater-<version>_<band>_s140_6.1.1.zip` | Erased. Reflash it over USB or SWD. |
+| USB serial DFU (`adafruit-nrfutil dfu serial`, meshcore.pt flasher) | `<board>_repeater-<version>_<band>_nosd.zip` | Kept, with its settings, when it leaves room below `0xD0000`. |
+
+The radio path accepts the SoftDevice package only. A `_nosd.zip` sent over radio is refused with NACK 8 before the target erases anything, because the radio transport validates at bank 0 while USB stages the bootloader after the firmware. Bootloaders 2026.12.2 and 2026.12.3 accepted it and failed at the end with NACK 15 instead.
+
+The app reads the board and band marker from the package and warns before flashing one built for another board or band; you can force it. After a radio update the app listens for the new bootloader's beacon to confirm the reboot. A bootloader forced onto another band or board cannot be heard on the old one and is reported as unverified.
+
+For USB, put the board in serial DFU mode (double-press reset, or let the firmware set the `GPREGRET` magic) and flash with `adafruit-nrfutil dfu serial -pkg <file>_nosd.zip -p /dev/ttyACM0 -b 115200 --singlebank`. The `update-<version>_nosd.uf2` file also works from the mounted drive but erases the firmware.
+
 ### Documentation
 
 - [GDFU RF protocol](docs/PROTOCOL_DFU_GFSK.md).
@@ -135,7 +152,7 @@ Run host-side protocol and session tests without target hardware:
 
 ```bash
 cc -Isrc/radio tests/test_gdfu_frame.c src/radio/gdfu_frame.c -o /tmp/gdfu-frame-test && /tmp/gdfu-frame-test
-cc -Isrc/radio tests/test_gdfu_state.c src/radio/gdfu_state.c -o /tmp/gdfu-state-test && /tmp/gdfu-state-test
+cc -Isrc/radio tests/test_gdfu_state.c src/radio/gdfu_state.c src/radio/gdfu_radio_profile.c -o /tmp/gdfu-state-test && /tmp/gdfu-state-test
 python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 

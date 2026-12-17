@@ -151,12 +151,13 @@ static void dfu_cleared_func_none(void)
  *
  * @details A bootloader-only update over USB DFU is received into the free pages after a valid
  *          application, so the application survives the update. Everything else is received at
- *          bank 0, erasing the application. Radio DFU keeps the erase, because the GDFU app counts the
- *          bootloader beaconing again after the update as success.
+ *          bank 0, erasing the application. The radio transport rejects bootloader-only START, so
+ *          only USB reaches the staged path; radio bootloader updates ship with the SoftDevice.
  *
  * ponytail: assumes the flash between the application's end and DFU_BL_STAGE_END holds no data.
- *           True for MeshCore (InternalFS in the reserved area, EXTRAFS from 0xD4000); lower
- *           DFU_BL_STAGE_END for an application that stores data further down.
+ *           Checked 2026-12-17: ZephCore NVS starts at 0xD0000, MeshCore EXTRAFS at 0xD4000,
+ *           Adafruit and Meshtastic InternalFS at 0xED000. Lower DFU_BL_STAGE_END for an
+ *           application that stores data further down.
  */
 static uint32_t dfu_receive_addr(void)
 {

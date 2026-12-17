@@ -86,12 +86,20 @@ static uint32_t process_start_payload(const uint8_t *payload, uint16_t length)
   }
   memcpy(&m_start_packet, payload, sizeof(m_start_packet));
 
-  // Application alone, or SoftDevice and/or bootloader (no app). Reject every
-  // other mode before dfu_start_pkt_handle() reaches the shared erase path.
+  // Application alone, or SoftDevice with or without bootloader (no app). Reject
+  // every other mode before dfu_start_pkt_handle() reaches the shared erase path.
   uint8_t const mode = m_start_packet.dfu_update_mode;
   bool const app_only = (mode == DFU_UPDATE_APP);
   bool const sd_bl = (mode != 0u) && ((mode & ~(DFU_UPDATE_SD | DFU_UPDATE_BL)) == 0u);
   if (!app_only && !sd_bl)
+  {
+    return NRF_ERROR_NOT_SUPPORTED;
+  }
+  // A bootloader-only image is staged after the application for USB serial DFU.
+  // Over radio the marker check and the FINISH ACK assume bank 0, so the app
+  // sends the SoftDevice package (_s140) instead; refuse _nosd before any erase.
+  bool const bl_only = (mode == DFU_UPDATE_BL);
+  if (bl_only)
   {
     return NRF_ERROR_NOT_SUPPORTED;
   }

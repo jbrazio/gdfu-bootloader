@@ -82,6 +82,12 @@ uint8_t gdfu_radio_profile(void)
 int gdfu_radio_configure(uint8_t profile, uint8_t tx_power_dbm)
 {
   if (!gdfu_profile_valid(profile) || !gdfu_tx_power_valid(tx_power_dbm)) return -1;
+#if defined(GFSK_DFU_REPEATER) && GFSK_DFU_REPEATER
+  // A repeater's band is fixed when it is built (the package name carries it). No frame and no
+  // caller retunes it at runtime; only a new bootloader image changes the band. The companion
+  // build follows the app's RADIO_CONFIG instead.
+  if (profile != GDFU_PROFILE) return -1;
+#endif
   if (gdfu_port_init() != 0) return -1;
   s_profile = profile;
   s_tx_power = tx_power_dbm;

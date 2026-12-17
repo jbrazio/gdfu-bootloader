@@ -78,10 +78,12 @@ static inline bool is_sd_existed(void)
 #define DFU_BANK_0_REGION_START         CODE_REGION_1_START                                             /**< Bank 0 region start. */
 
 // End of the free flash a bootloader-only USB update may be staged in, after the application.
-// nRF52840 default stops below MeshCore's EXTRAFS (0xD4000); the reserved app data area is never used.
+// nRF52840 default stops below the lowest firmware data partition known: ZephCore NVS settings at
+// 0xD0000 (MeshCore EXTRAFS starts at 0xD4000, Adafruit InternalFS at 0xED000). The reserved app
+// data area is never used. Listed in docs/ARCHITECTURE.md; lower it again if a firmware stores data further down.
 #ifndef DFU_BL_STAGE_END
   #if defined(NRF52840_XXAA)
-    #define DFU_BL_STAGE_END            0x000D4000
+    #define DFU_BL_STAGE_END            0x000D0000
   #else
     #define DFU_BL_STAGE_END            (BOOTLOADER_REGION_START - DFU_APP_DATA_RESERVED)
   #endif

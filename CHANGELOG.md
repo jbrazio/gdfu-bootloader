@@ -10,7 +10,13 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Changed
 
+- Repeater builds refuse to retune the radio to another band at runtime; the band is fixed when the bootloader is built and only a new bootloader image changes it. The TX power floor of 10 dBm and the 10 dBm default are now asserted at compile time. The Companion Bootloader keeps following the app's profile and power.
+- The target refuses bootloader-only packages (`_nosd.zip`) over radio with NACK 8, before it erases anything. Over radio, use the `_s140` package. It installs the SoftDevice and the bootloader and erases the firmware. `_nosd.zip` remains the USB serial path, and that path keeps the firmware. Bootloaders 2026.12.2 and 2026.12.3 accepted `_nosd.zip` over radio and then rejected it at the end with NACK 15 whenever DFU had installed the firmware.
 - The Companion Bootloader updates targets faster on a lossy link. When a data frame or its ACK is lost, it resends after 100 ms instead of 2 s, and tries up to 40 times (about 5 s) before reporting an error. Works with every released bootloader.
+
+### Fixed
+
+- A USB bootloader-only update no longer writes the staged image over ZephCore's settings. The staging area ends at `0xD0000` instead of `0xD4000`. When the firmware leaves less than one bootloader of free flash below that address, the update erases the firmware, as before.
 
 ## [2026.12.3] - 2026-12-13
 

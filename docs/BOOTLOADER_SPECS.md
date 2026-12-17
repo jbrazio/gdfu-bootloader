@@ -15,7 +15,7 @@ Implementation boundary of the GFSK DFU bootloader on the target. Wire framing a
 
 ## Profile selection
 
-The RF profile is compile-time: `GDFU_PROFILE=1` (433.175 MHz) `GDFU_PROFILE=2` (864.100 MHz) or `GDFU_PROFILE=3` (915.000 MHz). One profile per build; `gdfu_config.h` maps it to `GDFU_FREQUENCY_HZ` and rejects any other value at compile time. A `START` whose header profile differs from the compiled profile is refused. Radio framing for all profiles: [GDFU RF protocol](PROTOCOL_DFU_GFSK.md).
+The RF profile is compile-time: `GDFU_PROFILE=1` (433.175 MHz) `GDFU_PROFILE=2` (864.100 MHz) or `GDFU_PROFILE=3` (915.000 MHz). One profile per build; `gdfu_config.h` maps it to `GDFU_FREQUENCY_HZ` and rejects any other value at compile time. A `START` whose header profile differs from the compiled profile is refused, and in repeater builds the radio HAL itself refuses to tune to another profile (`gdfu_radio_configure`), so no frame and no code path retunes a repeater at runtime; only flashing a bootloader built for another band changes it. TX power has a 10 dBm floor and a 22 dBm ceiling enforced by `SET_TX_POWER` and again by the HAL; every radio (re)init returns to 10 dBm. Both are pinned by `_Static_assert` in `gdfu_config.h` and by `tests/test_gdfu_radio_fixed_profile.c`. Radio framing for all profiles: [GDFU RF protocol](PROTOCOL_DFU_GFSK.md).
 
 ## Entry into GFSK DFU
 

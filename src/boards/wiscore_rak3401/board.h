@@ -45,6 +45,9 @@
 #define BUTTON_1              _PINNUM(0, 8)	// change default 0.0 to 0.8, add by Michael. This pin is not connected on 4631. 
 #define BUTTON_2              _PINNUM(0, 8)	// change default 0.0 to 0.8, add by Michael. This pin is not connected on 4631. 
 #define BUTTON_PULL           NRF_GPIO_PIN_PULLUP
+// The RAK3401 1W has no user button: never read P0.08 as a DFU request. DFU starts
+// only on an application request (GPREGRET magic), double reset or no valid app.
+#define BOARD_NO_DFU_BUTTON   1
 
 //--------------------------------------------------------------------+
 // BLE OTA

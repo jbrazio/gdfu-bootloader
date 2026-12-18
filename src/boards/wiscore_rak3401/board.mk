@@ -9,3 +9,7 @@ endif
 ifeq ($(GFSK_DFU_COMPANION),1)
 CFLAGS += -DGFSK_DFU_COMPANION=1
 endif
+
+# Ships a Companion Bootloader image (wiscore_rak3401_companion-<version>) in CI releases.
+# No DFU button: only the application (MeshCore `start ota`) can start it.
+GDFU_PROXY_BOARD = 1

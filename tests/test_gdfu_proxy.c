@@ -663,6 +663,26 @@ static void test_clock_wrap_keeps_timeouts_working(void)
   assert(gdfu_proxy_read(GDFU_CHAR_DISCOVERY, disc, sizeof(disc)) == 1 && disc[0] == 0);
 }
 
+static void test_reboot_to_app_only_when_idle(void)
+{
+  reset_all();
+  uint8_t cmd = GDFU_PROXY_CMD_REBOOT_TO_APP;
+  bring_up_streaming(0);
+  gdfu_proxy_write(GDFU_CHAR_COMMAND, &cmd, 1);
+  assert(!gdfu_proxy_reboot_requested());
+  assert(status_byte() == GDFU_PROXY_STATUS_BUSY);
+
+  reset_all();
+  assert(!gdfu_proxy_reboot_requested());
+  int tx = s_tx_count;
+  gdfu_proxy_write(GDFU_CHAR_COMMAND, &cmd, 1);
+  assert(gdfu_proxy_reboot_requested());
+  gdfu_proxy_poll(++now);
+  assert(s_tx_count == tx); // nothing goes on air
+  reset_all();
+  assert(!gdfu_proxy_reboot_requested()); // a fresh start forgets the request
+}
+
 int main(void)
 {
   test_reads_match_contract();
@@ -682,6 +702,7 @@ int main(void)
   test_config_write_during_session_is_busy();
   test_clock_wrap_keeps_timeouts_working();
   test_status_reports_flashing_and_rf_busy();
+  test_reboot_to_app_only_when_idle();
   puts("gdfu_proxy ok");
   return 0;
 }

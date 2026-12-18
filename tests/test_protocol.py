@@ -1,6 +1,3 @@
-import json
-import zlib
-from pathlib import Path
 import unittest
 
 from protocol import (
@@ -14,39 +11,10 @@ from protocol import (
     decode_frame,
     encode_frame,
 )
+from vectors import load_vectors
 
 
 class FrameTests(unittest.TestCase):
-    def test_encode_frame_emits_hand_checked_wire_bytes(self) -> None:
-        """Catches endian, length, and CRC regressions in RF framing."""
-        frame = Frame(
-            packet_type=PacketType.DATA,
-            profile=Profile.MHZ_433,
-            target_id=0x01020304,
-            session_id=0x0102030405060708,
-            sequence=0x0A0B0C0D,
-            offset=0x10111213,
-            payload=b"\xAA\xBB",
-        )
-
-        self.assertEqual(
-            encode_frame(frame),
-            bytes.fromhex(
-                "47444655"  # magic: GDFU
-                "01"        # protocol version
-                "04"        # DATA
-                "01"        # 433 MHz profile
-                "00"        # flags reserved
-                "01020304"  # target ID
-                "0102030405060708"  # session ID
-                "0A0B0C0D"  # sequence
-                "10111213"  # image offset
-                "0002"      # payload length
-                "AABB"      # payload
-                "67F3218B"  # IEEE CRC32 over preceding bytes
-            ),
-        )
-
     def test_set_tx_power_frame_round_trips(self) -> None:
         """Catches packet-type drift for target power synchronization."""
         frame = Frame(
@@ -60,51 +28,38 @@ class FrameTests(unittest.TestCase):
         )
         self.assertEqual(decode_frame(encode_frame(frame)), frame)
 
-    def test_more_flag_round_trips_and_other_flags_are_rejected(self) -> None:
-        """Catches the fast-link MORE flag being dropped, or unknown flags slipping through."""
-        frame = Frame(PacketType.DATA, Profile.MHZ_433, 0x01020304, 1, 7, 192, b"\xAA" * 4, FLAG_MORE)
-        self.assertEqual(decode_frame(encode_frame(frame)), frame)
-        raw = bytearray(encode_frame(frame))
-        raw[7] = 0x02
-        raw[-4:] = (zlib.crc32(bytes(raw[:-4])) & 0xFFFFFFFF).to_bytes(4, "big")
-        with self.assertRaisesRegex(FrameError, "flags"):
-            decode_frame(bytes(raw))
-
-    def test_decode_frame_rejects_crc_corruption(self) -> None:
-        """Catches accepting radio corruption as a valid DFU command."""
-        raw = bytes.fromhex(
-            "47444655010401000102030401020304050607080A0B0C0D101112130002AABB"
-            "67F3218A"
-        )
-
-        with self.assertRaisesRegex(FrameError, "CRC"):
-            decode_frame(raw)
-
-    def test_decode_frame_rejects_declared_length_larger_than_payload(self) -> None:
-        """Catches malformed lengths reaching packet or flash processing."""
-        raw = bytes.fromhex(
-            "47444655010401000102030401020304050607080A0B0C0D101112130003AABB"
-            "66314BBC"
-        )
-
-        with self.assertRaisesRegex(FrameError, "length"):
-            decode_frame(raw)
-
-
 class VectorTests(unittest.TestCase):
-    def test_json_vectors_match_decoder_contract(self) -> None:
-        """Catches test vector drift from actual interoperable framing."""
-        vector_path = Path(__file__).parents[1] / "tests" / "test-vectors.json"
-        vectors = json.loads(vector_path.read_text())["frames"]
+    """Wire bytes live in tests/test-vectors.json, shared with gdfu-proxy and gdfu."""
 
-        for vector in vectors:
-            with self.subTest(vector=vector["name"]):
-                raw = bytes.fromhex(vector["hex"])
-                if vector["valid"]:
-                    self.assertEqual(decode_frame(raw).payload, b"\xAA\xBB")
-                else:
-                    with self.assertRaisesRegex(FrameError, vector["error"]):
-                        decode_frame(raw)
+    def test_valid_vectors_decode_to_their_fields_and_encode_back(self) -> None:
+        """Catches endian, length, flag, profile, and CRC regressions in RF framing."""
+        for vector in load_vectors():
+            if vector.frame is None:
+                continue
+            with self.subTest(vector=vector.name):
+                self.assertEqual(decode_frame(vector.raw), vector.frame)
+                self.assertEqual(encode_frame(vector.frame), vector.raw)
+
+    def test_invalid_vectors_are_rejected_with_their_error(self) -> None:
+        """Catches corrupt CRCs, unknown flags, or bad lengths reaching packet processing."""
+        for vector in load_vectors():
+            if vector.frame is not None:
+                continue
+            with self.subTest(vector=vector.name):
+                with self.assertRaisesRegex(FrameError, vector.error):
+                    decode_frame(vector.raw)
+
+    def test_vectors_cover_fast_link_and_every_profile(self) -> None:
+        """Catches the shared file losing coverage of MORE or a radio profile."""
+        frames = [vector.frame for vector in load_vectors() if vector.frame is not None]
+        self.assertTrue(any(frame.flags & FLAG_MORE for frame in frames))
+        self.assertTrue({Profile.MHZ_433, Profile.MHZ_915} <= {frame.profile for frame in frames})
+
+    def test_encoder_refuses_unknown_flags(self) -> None:
+        """Catches the encoder emitting flag bits that every decoder rejects."""
+        frame = Frame(PacketType.DATA, Profile.MHZ_433, 0x01020304, 1, 7, 192, b"\xAA", 0x02)
+        with self.assertRaisesRegex(FrameError, "flags"):
+            encode_frame(frame)
 
 
 class TransferStateTests(unittest.TestCase):

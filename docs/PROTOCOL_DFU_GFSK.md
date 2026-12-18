@@ -205,12 +205,25 @@ Error codes travel in the `NACK` offset field on RF and in `STATUS.last_error` o
 | 14 | target busy (session still open) | target: `START` while another session is open; clears after the 30 s session timeout |
 | 15 | bootloader image is not a GFSK build for this board and band | target: `FINISH` of a bootloader without this build's marker and without the force bit |
 
-## Test vector
+## Test vectors
 
-Canonical vectors: `tests/test-vectors.json` (copies in gdfu-proxy `tests/` and gdfu `lib/codec.test.ts` must match). The valid frame is a v1 `DATA` packet, profile 1, target `0x01020304`, session `0x0102030405060708`, sequence `0x0A0B0C0D`, offset `0x10111213`, payload `AABB`, CRC32 `0x67F3218B`:
+Canonical vectors: `tests/test-vectors.json`. gdfu-proxy keeps an identical copy in `tests/`; gdfu mirrors the frames in `lib/codec.test.ts`. Every valid vector lists its decoded fields, so a codec test can check decoding and re-encoding against the same bytes. Multi-byte fields are big-endian hex strings, because a JSON number cannot hold a 64-bit session ID exactly. Every invalid vector names the error a decoder must report.
+
+All three valid vectors are v1 `DATA` packets with target `0x01020304`, session `0x0102030405060708`, sequence `0x0A0B0C0D`, offset `0x10111213` and payload `AABB`. The base frame (`data-round-trip`, profile 1, no flags):
 
 ```text
 47444655 01 04 01 00 01020304 0102030405060708 0A0B0C0D 10111213 0002 AABB 67F3218B
 ```
 
-The second vector flips the CRC32 to `...8A` and must be rejected with a CRC error. The app codec (gdfu `lib/`), both C codecs, the proxy codec, and the Python codec all check against this file.
+| Vector | Change from the base frame | Expected result |
+|---|---|---|
+| `data-round-trip` | none | decodes, re-encodes to the same bytes |
+| `data-more-flag` | flags `0x01` (`MORE`, fast link), CRC `C278B185` | decodes with `MORE` set |
+| `data-profile-915` | profile 3, CRC `72B96AE4` | decodes as 915 MHz |
+| `data-crc-corrupt` | last CRC byte `8A` | rejected: `CRC` |
+| `data-unknown-flag` | flags `0x02`, CRC recomputed | rejected: `flags` |
+| `data-length-overrun` | length `0x0003` with a 2-byte payload | rejected: `length` |
+
+The Python codec (`tests/test_protocol.py`), the bootloader C codec (`tests/test_gdfu_frame.c`, through the generated `tests/gdfu_test_vectors.h`), the proxy C codec and the app codec all check against these frames. Tests load wire bytes from the file and do not hard-code them.
+
+When `tests/test-vectors.json` changes, open an issue in [gdfu-proxy](https://github.com/jbrazio/gdfu-proxy/issues) and in [gdfu](https://github.com/jbrazio/gdfu/issues) that links the change, so both repositories can update their copies.

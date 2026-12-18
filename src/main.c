@@ -70,6 +70,7 @@
 #if defined(GFSK_DFU_COMPANION) && (GFSK_DFU_COMPANION == 1)
 #include "ble_proxy.h"
 #include "gdfu_proxy.h"
+#include "gdfu_radio_hal.h"
 #include "nrf_wdt.h"
 extern uint32_t board_millis(void);
 #endif
@@ -491,6 +492,22 @@ uint64_t gdfu_proxy_random_u64(void) {
   return v;
 }
 
+// REBOOT_TO_APP: wait this long before disconnecting, and reset no later than the timeout.
+#define PROXY_REBOOT_DISCONNECT_MS 100u
+#define PROXY_REBOOT_TIMEOUT_MS    1000u
+
+static void proxy_reboot_to_app(void) {
+  gdfu_radio_sleep();
+  #ifdef HAS_DISPLAY
+    board_display_teardown();
+  #endif
+  // DFU_MAGIC_SKIP boots the application even if the DFU button is still held;
+  // with no valid application the bootloader comes back up.
+  sd_power_gpregret_clr(0, 0xFFFFFFFFu);
+  sd_power_gpregret_set(0, DFU_MAGIC_SKIP);
+  sd_nvic_SystemReset();
+}
+
 static void proxy_run(void) {
   #ifdef HAS_DISPLAY
     board_display_init();
@@ -500,6 +517,7 @@ static void proxy_run(void) {
   ble_proxy_init();
 
   bool was_connected = false;
+  uint32_t reboot_at = 0; // board_millis() when REBOOT_TO_APP was seen; 0 = not requested
   for (;;) {
     // Feed the watchdog in case the application enabled it.
     if (nrf_wdt_started(NRF_WDT)) {
@@ -508,6 +526,20 @@ static void proxy_run(void) {
     app_sched_execute(); // SD events → ble_evt_dispatch
     gdfu_proxy_poll(board_millis());
     ble_proxy_poll();
+
+    if (gdfu_proxy_reboot_requested()) {
+      uint32_t const now = board_millis();
+      if (reboot_at == 0) {
+        // Give the SoftDevice a moment to send the write response, then close the link.
+        reboot_at = now ? now : 1;
+      } else if (now - reboot_at >= PROXY_REBOOT_DISCONNECT_MS && ble_proxy_connected()) {
+        ble_proxy_disconnect();
+      }
+      if (now - reboot_at >= PROXY_REBOOT_TIMEOUT_MS ||
+          (now - reboot_at >= PROXY_REBOOT_DISCONNECT_MS && !ble_proxy_connected())) {
+        proxy_reboot_to_app();
+      }
+    }
 
     bool const connected = ble_proxy_connected();
     if (connected != was_connected) {

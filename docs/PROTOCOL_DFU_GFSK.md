@@ -209,7 +209,7 @@ Error codes travel in the `NACK` offset field on RF and in `STATUS.last_error` o
 
 Canonical vectors: `tests/test-vectors.json`. gdfu-proxy keeps an identical copy in `tests/`; gdfu mirrors the frames in `lib/codec.test.ts`. Every valid vector lists its decoded fields, so a codec test can check decoding and re-encoding against the same bytes. Multi-byte fields are big-endian hex strings, because a JSON number cannot hold a 64-bit session ID exactly. Every invalid vector names the error a decoder must report.
 
-All three valid vectors are v1 `DATA` packets with target `0x01020304`, session `0x0102030405060708`, sequence `0x0A0B0C0D`, offset `0x10111213` and payload `AABB`. The base frame (`data-round-trip`, profile 1, no flags):
+All four valid vectors are v1 `DATA` packets with target `0x01020304`, session `0x0102030405060708`, sequence `0x0A0B0C0D`, offset `0x10111213` and payload `AABB`. The base frame (`data-round-trip`, profile 1, no flags):
 
 ```text
 47444655 01 04 01 00 01020304 0102030405060708 0A0B0C0D 10111213 0002 AABB 67F3218B
@@ -219,6 +219,7 @@ All three valid vectors are v1 `DATA` packets with target `0x01020304`, session 
 |---|---|---|
 | `data-round-trip` | none | decodes, re-encodes to the same bytes |
 | `data-more-flag` | flags `0x01` (`MORE`, fast link), CRC `C278B185` | decodes with `MORE` set |
+| `data-profile-868` | profile 2, CRC `95A4CC73` | decodes as 868 MHz |
 | `data-profile-915` | profile 3, CRC `72B96AE4` | decodes as 915 MHz |
 | `data-crc-corrupt` | last CRC byte `8A` | rejected: `CRC` |
 | `data-unknown-flag` | flags `0x02`, CRC recomputed | rejected: `flags` |

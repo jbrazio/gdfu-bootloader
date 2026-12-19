@@ -30,7 +30,7 @@ Application ── BLE ── Proxy ── GFSK radio ── Target bootloader
 The proxy can run on either of two kinds of device.
 
 - **Standalone proxy.** A dedicated ESP32 board running the [GDFU Proxy](https://github.com/jbrazio/gdfu-proxy) firmware. It can store firmware packages on the board. See its [supported hardware](https://github.com/jbrazio/gdfu-proxy#supported-hardware).
-- **Companion Bootloader.** Your own nRF52840 companion radio running the [Companion Bootloader](https://github.com/jbrazio/gdfu-bootloader#companion-bootloader) from GDFU Bootloader. Hold the DFU button at reset to start it. A plain reset runs your companion firmware as before. The board stores no packages, so the application sends each one from the phone or computer.
+- **Companion Bootloader.** Your own nRF52840 companion radio running the [Companion Bootloader](https://github.com/jbrazio/gdfu-bootloader#companion-bootloader) from GDFU Bootloader. Hold the DFU button at reset to start it. On boards without a DFU button (RAK3401 1W), only the application can start it, e.g. MeshCore `start ota`. A plain reset runs your companion firmware as before. The board stores no packages, so the application sends each one from the phone or computer.
 
 Boards that run the Companion Bootloader:
 
@@ -38,6 +38,7 @@ Boards that run the Companion Bootloader:
 | --- | --- | --- | --- |
 | Heltec T114 | SX1262 | `heltec_t114_companion-<version>` | Hardware-validated |
 | Seeed Wio Tracker L1 | SX1262 | `wio_tracker_l1_companion-<version>` | Build-tested |
+| RAKwireless RAK3401 1W | SX1262 | `wiscore_rak3401_companion-<version>` | Build-tested; no DFU button, start it from the application |
 
 One image covers the 433, 868 and 915 MHz profiles, but the board's antenna and RF front end decide which bands actually work.
 
@@ -108,7 +109,7 @@ For USB, put the board in serial DFU mode (double-press reset, or let the firmwa
 
 ### Companion Bootloader
 
-`GFSK_DFU_COMPANION=1` builds the Companion Bootloader instead of the repeater (target) one. The two flags are exclusive. Hold the DFU button while resetting and the board advertises as `GDFU 0x` and the last 7 hex digits of its BLE address, e.g. `GDFU 0xAFEBEEF` for `F0:0D:CA:FE:BE:EF`, with the same BLE service as the ESP32 proxy; connect from the GDFU app and pick the target and radio profile there. The profile is not compiled in: one `<board>_companion-<version>` image covers 433, 868 and 915 MHz, but the board's antenna and RF front end still decide which bands work. A plain reset runs the installed application as usual.
+`GFSK_DFU_COMPANION=1` builds the Companion Bootloader instead of the repeater (target) one. The two flags are exclusive. Hold the DFU button while resetting and the board advertises as `GDFU 0x` and the last 7 hex digits of its BLE address, e.g. `GDFU 0xAFEBEEF` for `F0:0D:CA:FE:BE:EF`, with the same BLE service as the ESP32 proxy; connect from the GDFU app and pick the target and radio profile there. Boards without a user button (`BOARD_NO_DFU_BUTTON`, e.g. `wiscore_rak3401`) never read a pin at reset; there the Companion Bootloader starts only when the application asks for OTA DFU through `GPREGRET` (MeshCore `start ota`) or when no valid application is installed. The profile is not compiled in: one `<board>_companion-<version>` image covers 433, 868 and 915 MHz, but the board's antenna and RF front end still decide which bands work. A plain reset runs the installed application as usual.
 
 What the Companion Bootloader image does not have: file storage (the app shows no storage page), the UF2 drive (flash the board over SWD or with `adafruit-nrfutil` over USB serial), and the target receive path. Double reset or the serial `GPREGRET` magic still enters USB DFU to reflash the board. Boards with a screen show the companion state, selected target, frequency, queue depth and update progress.
 

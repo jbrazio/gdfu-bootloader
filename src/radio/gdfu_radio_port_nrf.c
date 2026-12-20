@@ -119,6 +119,14 @@ int gdfu_port_init(void)
     nrf_gpio_pin_set(SX1262_POWER_EN_PIN);
     nrf_delay_ms(10);
 #endif
+#ifdef SX1262_PA_CSD_PIN
+    nrf_gpio_cfg_output(SX1262_PA_CSD_PIN);
+    nrf_gpio_pin_set(SX1262_PA_CSD_PIN);
+#endif
+#ifdef SX1262_PA_CTX_PIN
+    nrf_gpio_cfg_output(SX1262_PA_CTX_PIN);
+    nrf_gpio_pin_set(SX1262_PA_CTX_PIN);
+#endif
 #ifdef SX1262_RXEN_PIN
     nrf_gpio_cfg_output(SX1262_RXEN_PIN);
     nrf_gpio_pin_clear(SX1262_RXEN_PIN);

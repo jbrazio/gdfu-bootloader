@@ -32,6 +32,7 @@
 #define GDFU_PROXY_CMD_ABORT         3u
 #define GDFU_PROXY_CMD_RESET_RADIO   4u
 #define GDFU_PROXY_CMD_FINISH_DFU    5u
+#define GDFU_PROXY_CMD_REBOOT_TO_APP 6u
 
 #define GDFU_PROXY_QUEUE_CHUNKS 8u
 #define GDFU_PROXY_STATUS_LEN 11u
@@ -59,6 +60,9 @@ void gdfu_proxy_disconnect(void);
 void gdfu_proxy_write(uint16_t characteristic, const uint8_t *data, size_t length);
 size_t gdfu_proxy_read(uint16_t characteristic, uint8_t *data, size_t capacity);
 void gdfu_proxy_status(gdfu_proxy_status_t *out);
+// True once the app wrote REBOOT_TO_APP while idle. The platform then closes
+// the link and resets into the installed application.
+bool gdfu_proxy_reboot_requested(void);
 
 // Implemented by the BLE layer: the value of `characteristic` changed and
 // should be notified if a client subscribed.

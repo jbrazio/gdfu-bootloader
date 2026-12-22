@@ -163,7 +163,7 @@ This bootloader is for option B, the personal radio that sends updates to other 
 3. Select the exact board and its GDFU Companion Bootloader. If a matching image or USB installation method is not available, use [Build and flash](#build-and-flash). Do not use a target `repeater` image for this role.
 4. Follow the installation prompts. Restore compatible radio firmware if installation erased it.
 5. Hold the DFU button while resetting to start companion DFU mode. Connect from GDFU and choose the target's radio profile.
-6. Reset normally to return to the installed radio firmware.
+6. Reset normally to return to the installed radio firmware, or use the app's Return to firmware button (`REBOOT_TO_APP`, command `6`) while no update is running.
 
 For source builds, `GFSK_DFU_COMPANION=1` selects the Companion Bootloader instead of the target bootloader. Do not combine it with `GFSK_DFU_REPEATER=1`.
 

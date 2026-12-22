@@ -51,6 +51,7 @@ static bool s_power_synced;
 
 // Pending BLE command (consumed by poll) and command chain.
 static uint8_t s_pending_cmd;
+static bool s_reboot_requested;
 static uint8_t s_pending_payload[GDFU_MAX_PAYLOAD];
 static uint16_t s_pending_len;
 static cmd_state_t s_cmd = CMD_NONE;
@@ -647,6 +648,7 @@ void gdfu_proxy_start(void)
   s_fast = false;
   s_data_tx = 0;
   s_pending_cmd = 0;
+  s_reboot_requested = false;
   s_cmd = CMD_NONE;
   s_abort_on_disconnect = false;
   s_op_kind = OP_NONE;
@@ -743,6 +745,15 @@ static void write_command(const uint8_t *data, size_t length)
     case GDFU_PROXY_CMD_FINISH_DFU:
       s_pending_cmd = cmd;
       break;
+    case GDFU_PROXY_CMD_REBOOT_TO_APP:
+      // Only from idle: leaving mid-session would strand the target until its session expires.
+      if (radio_config_busy())
+      {
+        publish_status(GDFU_PROXY_STATUS_BUSY);
+        break;
+      }
+      s_reboot_requested = true;
+      break;
     default:
       break;
   }
@@ -818,6 +829,11 @@ static void write_tx_power(const uint8_t *data, size_t length)
   ble_proxy_notify(GDFU_CHAR_TX_POWER);
   s_state.last_error = ERROR_RADIO;
   publish_status(GDFU_PROXY_STATUS_ERROR);
+}
+
+bool gdfu_proxy_reboot_requested(void)
+{
+  return s_reboot_requested;
 }
 
 void gdfu_proxy_write(uint16_t characteristic, const uint8_t *data, size_t length)

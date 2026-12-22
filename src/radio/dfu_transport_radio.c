@@ -25,6 +25,11 @@ static bool m_done = false;
 // Fast link agreed in SET_TX_POWER: DATA replies skip the TCXO restart and the
 // proxy may send several DATA frames per ACK. Cleared with the session.
 static bool m_fast = false;
+// Fast link: a DATA frame with MORE that fails in flash cannot be answered
+// (the proxy is still sending the burst and would miss the NACK). The error
+// waits here for the burst's last frame, and the rest of the burst is dropped.
+// 0 = none. Cleared with the session.
+static gdfu_nack_code_t m_burst_fail = 0;
 static dfu_start_packet_t m_start_packet;
 
 static void dfu_cb_handler(uint32_t packet, uint32_t result, uint8_t *p_data)
@@ -238,6 +243,7 @@ static void recover_session(void)
     (void)gdfu_radio_init();
   }
   m_fast = false;
+  m_burst_fail = 0;
   gdfu_session_recover(&m_session);
   gdfu_session_advertise(&m_session);
 }
@@ -440,6 +446,18 @@ uint32_t dfu_transport_radio_update_start(void)
       // stay silent and keep listening; the burst's last frame gets one ACK
       // carrying the confirmed offset.
       bool const more = m_fast && (frame.flags & GDFU_FLAG_MORE) != 0u;
+      if (m_burst_fail != 0)
+      {
+        // Earlier frame of this burst failed: nothing more goes to flash.
+        // The burst's last frame (or its retry, sent alone) carries the answer.
+        if (more)
+        {
+          continue;
+        }
+        send_reply(&frame, GDFU_PKT_NACK, m_burst_fail, NULL, 0u, m_fast);
+        recover_session();
+        continue;
+      }
       uint32_t const confirmed_offset = m_session.confirmed_offset;
       gdfu_data_result_t data_res = gdfu_session_data(&m_session, frame.session_id,
                                                       frame.sequence, frame.offset,
@@ -479,6 +497,11 @@ uint32_t dfu_transport_radio_update_start(void)
           dfu_err = process_data_payload(frame.payload, frame.length);
           if (dfu_err != NRF_SUCCESS && dfu_err != NRF_ERROR_INVALID_LENGTH)
           {
+            if (more)
+            {
+              m_burst_fail = GDFU_NACK_FLASH;
+              continue;
+            }
             send_reply(&frame, GDFU_PKT_NACK, GDFU_NACK_FLASH, NULL, 0u, m_fast);
             recover_session();
             continue;

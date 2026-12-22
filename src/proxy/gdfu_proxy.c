@@ -153,6 +153,7 @@ static bool op_arm(void)
   size_t frame_len = 0;
   if (!gdfu_frame_encode(&tx, s_op_frame, sizeof(s_op_frame), &frame_len)) return false;
   if (gdfu_radio_tx_start_ex(s_op_frame, frame_len, s_fast) != GDFU_RADIO_DONE) return false;
+  gdfu_proxy_note_sent(&s_state, s_op_seq);
   s_op_stage = STAGE_TX;
   s_op_deadline = s_now + s_op_timeout_ms;
   return true;
@@ -165,7 +166,10 @@ static bool send_frame(uint8_t type, const uint8_t *payload, uint16_t length, ui
   s_op_type = type;
   s_op_len = (payload != NULL) ? length : 0;
   if (s_op_len) memcpy(s_op_payload, payload, s_op_len);
-  s_op_seq = s_state.next_sequence;
+  // The target echoes the sequence in its reply, and a cancelled DATA/START
+  // frame's reply can still arrive: ABORT takes a sequence no frame of this
+  // session used, so only the ABORT's own ACK or NACK can complete it.
+  s_op_seq = type == GDFU_PKT_ABORT ? gdfu_proxy_abort_sequence(&s_state) : s_state.next_sequence;
   s_op_offset = s_state.confirmed_offset;
   s_op_flags = 0;
   s_ack_caps = 0;
@@ -269,10 +273,19 @@ static void op_fail_attempt(void)
   op_finish(false);
 }
 
+// ABORT requested over BLE: retried, since the first frame can be lost while
+// the target is busy with a DATA frame or sending its ACK. The whole budget
+// stays under the app's 5 s wait for IDLE. A retry that reaches a target which
+// already ended its session gets a session NACK, which also ends the op.
+static bool send_app_abort(void)
+{
+  return send_frame(GDFU_PKT_ABORT, NULL, 0, GDFU_ABORT_ACK_TIMEOUT_MS, GDFU_MAX_RETRIES);
+}
+
 static void abort_session_over_rf(uint8_t error)
 {
   cancel_rf_op(); // keeps target/session ids for the ABORT frame
-  if (send_frame(GDFU_PKT_ABORT, NULL, 0, GDFU_CONTROL_TIMEOUT_MS, 1))
+  if (send_app_abort())
   {
     s_abort_keep_error = error;
     s_cmd = CMD_ABORT_WAIT;
@@ -602,7 +615,7 @@ static void service_command_chain(void)
     }
     case GDFU_PROXY_CMD_ABORT:
       if (s_state.phase != GDFU_PROXY_IDLE) cancel_rf_op(); // drop an in-flight DATA op so ABORT gets the radio
-      if (s_state.phase != GDFU_PROXY_IDLE && send_frame(GDFU_PKT_ABORT, NULL, 0, GDFU_CONTROL_TIMEOUT_MS, 1))
+      if (s_state.phase != GDFU_PROXY_IDLE && send_app_abort())
       {
         s_cmd = CMD_ABORT_WAIT;
       }

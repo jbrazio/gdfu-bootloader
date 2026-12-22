@@ -187,11 +187,23 @@ int main(void)
   reset_log();
   assert(gdfu_radio_recv(buf, sizeof(buf), &len, 10u) == 0);
   assert(count_cmd(SX_SET_RX) == 0 && count_cmd(SX_SET_STANDBY) == 0);
+  // A power change while RX runs goes to standby first (SetTxParams is a
+  // configuration command), and the next receive re-arms RX.
+  reset_log();
+  assert(gdfu_radio_set_tx_power(14u) == 0);
+  assert(s_log_count == 2 && s_log[0][0] == SX_SET_STANDBY && s_log[1][0] == SX_SET_TX_PARAMS && s_log[1][1] == 14u);
+  reset_log();
+  assert(gdfu_radio_recv(buf, sizeof(buf), &len, 10u) == 0);
+  assert(count_cmd(SX_SET_RX) == 1);
   // A receive timeout stops RX; the next receive starts it again.
   s_dio1 = false;
   reset_log();
   assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1);
   assert(count_cmd(SX_SET_STANDBY) == 1);
+  // In standby already: no extra transition.
+  reset_log();
+  assert(gdfu_radio_set_tx_power(10u) == 0);
+  assert(s_log_count == 1 && s_log[0][0] == SX_SET_TX_PARAMS);
   reset_log();
   assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1);
   assert(count_cmd(SX_SET_RX) == 1);

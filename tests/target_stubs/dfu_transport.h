@@ -1,0 +1,6 @@
+#ifndef DFU_TRANSPORT_H
+#define DFU_TRANSPORT_H
+#include <stdint.h>
+uint32_t dfu_transport_radio_update_start(void);
+uint32_t dfu_transport_radio_close(void);
+#endif

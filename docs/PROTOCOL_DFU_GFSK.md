@@ -120,14 +120,16 @@ The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/bo
 | Stage | Value |
 |---|---|
 | Beacon interval | 5 s, advertising only |
-| `DATA` ACK deadline | Proxy: 100 ms per stage (`GDFU_DATA_RETRY_TIMEOUT_MS`, transmit window and ACK window), up to `GDFU_DATA_MAX_TX = 40` transmissions without progress, about 5 s. A `DATA` round trip takes under 15 ms. Target: 2 s receive window per idle tick (`GDFU_DATA_ACK_TIMEOUT_MS`). |
+| `DATA` ACK deadline | Proxy: 100 ms per stage (`GDFU_DATA_RETRY_TIMEOUT_MS`, transmit window and ACK window), up to `GDFU_DATA_MAX_TX = 40` transmissions without progress, about 5 s. See the airtime figures below. Target: 2 s receive window per idle tick (`GDFU_DATA_ACK_TIMEOUT_MS`). |
 | Reply turnaround | Old timing: the replying radio restarts its TCXO (5 ms) before it transmits, so a reply starts about 8 ms after the frame it answers. Fast link: 3 ms (`GDFU_FAST_TURNAROUND_US`). |
 | `SET_TX_POWER` ACK deadline | 10 s per attempt, up to `GDFU_MAX_RETRIES = 5` total transmissions. The target re-applies the same power and re-ACKs a duplicate. |
 | `FINISH` ACK deadline | 2 s per attempt (`GDFU_FINISH_ACK_TIMEOUT_MS`), up to `GDFU_MAX_RETRIES = 5` total transmissions. The target re-ACKs a duplicate `FINISH` for 12 s after the first (`GDFU_FINISH_ACK_WINDOW_MS`). |
-| `ABORT` ACK deadline | 10 s. A BLE-initiated `ABORT` is a single best-effort transmission; the disconnect-recovery `ABORT` uses up to `GDFU_MAX_RETRIES` total transmissions. |
+| `ABORT` ACK deadline | BLE-initiated and chain-failure `ABORT`: 800 ms per attempt (`GDFU_ABORT_ACK_TIMEOUT_MS`), up to `GDFU_MAX_RETRIES = 5` total transmissions, so about 4 s, inside the app's 5 s wait for IDLE. Disconnect-recovery `ABORT`: 10 s per attempt, up to `GDFU_MAX_RETRIES`. `ABORT` uses a sequence no earlier frame of the session used, so a late reply to a cancelled frame cannot complete it. A session `NACK` to a retry also ends it. |
 | `START` ACK deadline | 15 s; proxy code starts at attempt 1 and re-arms only while `attempt < GDFU_MAX_RETRIES`, so `GDFU_MAX_RETRIES = 5` permits five total transmissions, 200 ms apart after failed attempts. The target ACKs only after flash erase; this cannot accommodate the estimated 16.7 s erase for a maximum `0xC4000` image. |
 | Active-session timeout | 30-second active-session timeout without valid peer traffic, enforced on both proxy and target |
 | Retry budget | `GDFU_MAX_RETRIES = 5` is the proxy's maximum-attempt limit for control frames: `START` gets five total transmissions, including the initial transmission (four retransmissions). `DATA` uses `GDFU_DATA_MAX_TX = 40` total transmissions per frame. |
+
+Airtime at 80 kbps, 8 bits per byte: a full `DATA` frame is 226 bytes (30-byte header, 192-byte payload, 4-byte CRC) plus 9 bytes of PHY framing (4-byte preamble, 2-byte sync word, 1 length byte, 2-byte CRC), so 235 bytes or 23.5 ms. An `ACK` without payload is 34 + 9 = 43 bytes, 4.3 ms. One `DATA` plus `ACK` exchange therefore takes about 36 ms with the old reply turnaround and about 31 ms with the fast link, and a 4-frame fast-link burst with its single `ACK` about 102 ms. Turnaround and receiver re-arm times are estimates from the driver timing, not measured on hardware. The 100 ms per-stage deadline is well above one exchange and must stay so.
 
 Without the fast link, the RF in-flight window is one frame: the proxy sends one `DATA` frame and waits for its `ACK` before the next. With it, the window is `GDFU_WINDOW_FRAMES = 4` frames. The 8-chunk proxy queue is BLE-side buffering, separate from this window ([BLE protocol](https://github.com/jbrazio/gdfu-proxy/blob/master/docs/PROTOCOL_BLE.md)).
 
@@ -160,6 +162,7 @@ Every radio that supports the fast link keeps its TCXO running in every state ex
 - The target keeps its receiver running between frames. It writes each in-order frame and stays silent while `MORE` is set. It answers the frame without `MORE` with an `ACK` that echoes that frame's sequence and carries its confirmed offset.
 - The target drops a frame that arrives out of order, because an earlier one was lost, and writes nothing. If that frame lacks `MORE`, the `ACK` reports the confirmed offset and the proxy goes back to it.
 - If no `ACK` comes within 100 ms, the proxy resends the burst's last frame alone, with the same sequence and offset. The target `ACK`s it with its confirmed offset, whether it is a duplicate, the missing frame, or out of order.
+- If a frame with `MORE` fails in flash, the target writes nothing more from that burst and keeps the error. It answers the frame without `MORE`, or the proxy's lone resend of it, with `NACK` 11 and then recovers. The proxy sees the flash error, not a later session error.
 - The proxy drops every queued chunk the confirmed offset covers. An offset that does not fall on a chunk boundary of the burst ends the session with `ABORT`.
 - `GDFU_DATA_MAX_TX` counts transmissions without progress, which are the first frame of each burst and every resend. Forty in a row report error 13, as on the old link.
 

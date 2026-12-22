@@ -81,6 +81,21 @@ class BootloaderStateTests(unittest.TestCase):
                    radio / "gdfu_frame.c", radio / "gdfu_radio_profile.c"]
         self._run_c(sources)
 
+    def test_target_transport_fast_link_and_recovery(self) -> None:
+        """Catches the target answering mid-burst, losing the confirmed offset on a dropped frame, or hiding a flash error behind a session NACK."""
+        root = Path(__file__).parents[1]
+        radio = root / "src" / "radio"
+        sources = [root / "tests" / "test_dfu_transport_radio.c", radio / "dfu_transport_radio.c", radio / "gdfu_state.c",
+                   radio / "gdfu_frame.c", radio / "gdfu_radio_profile.c"]
+        with tempfile.TemporaryDirectory() as output:
+            binary = Path(output) / "transport-test"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DGDFU_BOARD_ID=1", "-I", str(radio),
+                 "-I", str(root / "tests" / "target_stubs"), *map(str, sources), "-o", str(binary)],
+                check=True,
+            )
+            subprocess.run([str(binary)], check=True)
+
     def test_companion_ble_name_uses_the_address_tail(self) -> None:
         """Catches the Companion Bootloader name drifting from the ESP32 proxy and the app."""
         proxy = Path(__file__).parents[1] / "src" / "proxy"

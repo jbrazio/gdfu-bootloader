@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Added
 
+- Seeed Wio Tracker L1 (`wio_tracker_l1`) now also builds the repeater bootloader for the 433, 868 and 915 MHz bands, image `wio_tracker_l1_repeater-<version>_<band>`. Build-tested only, not yet run on hardware.
 - Fast link for GFSK updates. The repeater announces it in its beacon, and a proxy that supports it turns it on for the session. Both radios then keep their TCXO running, so a reply goes out 3 ms after a frame instead of about 8 ms, and the proxy sends data in bursts of 4 frames with one ACK. A 424 KB application streams in about 61 s instead of 100 s. The Companion Bootloader and the ESP32 proxy with an SX1262 support it. With an older proxy or bootloader on either end, the update uses the old link.
 
 ### Changed
@@ -16,6 +17,9 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Fixed
 
+- Cancelling an update from the app while the Companion Bootloader waits for a data ACK no longer reports IDLE when the target did not receive the ABORT. The ABORT is now retried up to 5 times within 4 s, and a late ACK to the cancelled data frame can no longer pass for the ABORT's ACK. Before, the target could keep its session open for 30 s and refuse a new update.
+- On the fast link, a flash write failure in the middle of a 4-frame burst now reaches the app as error 11 (flash) instead of error 4 (session). The repeater holds the error until the end of the burst and writes nothing more from it.
+- The repeater leaves continuous receive before it applies a `SET_TX_POWER` change, so the new power takes effect for the rest of the session.
 - A USB bootloader-only update no longer writes the staged image over ZephCore's settings. The staging area ends at `0xD0000` instead of `0xD4000`. When the firmware leaves less than one bootloader of free flash below that address, the update erases the firmware, as before.
 
 ## [2026.12.3] - 2026-12-13

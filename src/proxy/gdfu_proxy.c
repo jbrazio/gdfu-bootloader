@@ -692,16 +692,17 @@ void gdfu_proxy_disconnect(void)
   if (!s_abort_on_disconnect) clear_transfer();
 }
 
+// A pending REBOOT_TO_APP counts as busy: the reset would cut off anything started now.
 static bool radio_config_busy(void)
 {
-  return s_pending_cmd != 0 || s_cmd != CMD_NONE || s_state.phase == GDFU_PROXY_STREAMING;
+  return s_pending_cmd != 0 || s_cmd != CMD_NONE || s_state.phase == GDFU_PROXY_STREAMING || s_reboot_requested;
 }
 
 static void write_command(const uint8_t *data, size_t length)
 {
   if (length == 0) return;
   uint8_t cmd = data[0];
-  if (s_pending_cmd != 0 || (s_cmd != CMD_NONE && cmd != GDFU_PROXY_CMD_ABORT))
+  if (s_pending_cmd != 0 || s_reboot_requested || (s_cmd != CMD_NONE && cmd != GDFU_PROXY_CMD_ABORT))
   {
     publish_status(GDFU_PROXY_STATUS_BUSY);
     return;

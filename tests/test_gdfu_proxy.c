@@ -679,6 +679,24 @@ static void test_reboot_to_app_only_when_idle(void)
   assert(gdfu_proxy_reboot_requested());
   gdfu_proxy_poll(++now);
   assert(s_tx_count == tx); // nothing goes on air
+
+  // While the reboot is pending every command and config write is refused: an
+  // update started now would be cut off by the reset.
+  inject_beacon(0xAABBCCDDu, 1);
+  gdfu_proxy_poll(++now);
+  uint8_t start[17] = { GDFU_PROXY_CMD_START_DFU, 4 };
+  gdfu_proxy_write(GDFU_CHAR_COMMAND, start, sizeof(start));
+  gdfu_proxy_poll(++now);
+  assert(s_tx_count == tx && status_byte() == GDFU_PROXY_STATUS_BUSY);
+  uint8_t profile = 2, power = 14;
+  gdfu_proxy_write(GDFU_CHAR_RADIO_CONFIG, &profile, 1);
+  assert(status_byte() == GDFU_PROXY_STATUS_BUSY);
+  gdfu_proxy_write(GDFU_CHAR_TX_POWER, &power, 1);
+  assert(status_byte() == GDFU_PROXY_STATUS_BUSY);
+  uint8_t rc[18];
+  assert(gdfu_proxy_read(GDFU_CHAR_RADIO_CONFIG, rc, sizeof(rc)) == 18 && rc[0] == 1);
+  assert(gdfu_proxy_reboot_requested());
+
   reset_all();
   assert(!gdfu_proxy_reboot_requested()); // a fresh start forgets the request
 }

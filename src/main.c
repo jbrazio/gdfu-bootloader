@@ -517,7 +517,8 @@ static void proxy_run(void) {
   ble_proxy_init();
 
   bool was_connected = false;
-  uint32_t reboot_at = 0; // board_millis() when REBOOT_TO_APP was seen; 0 = not requested
+  bool reboot_timed = false; // reboot_at holds board_millis() of the REBOOT_TO_APP request
+  uint32_t reboot_at = 0;
   for (;;) {
     // Feed the watchdog in case the application enabled it.
     if (nrf_wdt_started(NRF_WDT)) {
@@ -529,9 +530,10 @@ static void proxy_run(void) {
 
     if (gdfu_proxy_reboot_requested()) {
       uint32_t const now = board_millis();
-      if (reboot_at == 0) {
+      if (!reboot_timed) {
         // Give the SoftDevice a moment to send the write response, then close the link.
-        reboot_at = now ? now : 1;
+        reboot_timed = true;
+        reboot_at = now;
       } else if (now - reboot_at >= PROXY_REBOOT_DISCONNECT_MS && ble_proxy_connected()) {
         ble_proxy_disconnect();
       }

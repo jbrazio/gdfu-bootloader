@@ -232,6 +232,12 @@ bool ble_proxy_connected(void)
   return s_conn_handle != BLE_CONN_HANDLE_INVALID;
 }
 
+void ble_proxy_disconnect(void)
+{
+  if (s_conn_handle != BLE_CONN_HANDLE_INVALID)
+    sd_ble_gap_disconnect(s_conn_handle, BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION);
+}
+
 void ble_proxy_notify(uint16_t id)
 {
   char_def_t *c = find_char(id);

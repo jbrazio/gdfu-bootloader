@@ -1,0 +1,8 @@
+#ifndef NRF_ERROR_H
+#define NRF_ERROR_H
+#define NRF_SUCCESS 0u
+#define NRF_ERROR_INTERNAL 3u
+#define NRF_ERROR_NOT_SUPPORTED 6u
+#define NRF_ERROR_INVALID_LENGTH 9u
+#define NRF_ERROR_DATA_SIZE 11u
+#endif

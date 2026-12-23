@@ -585,6 +585,103 @@ static void test_abort_while_negotiating_sends_rf_abort(void)
   assert(st.status == GDFU_PROXY_STATUS_IDLE);
 }
 
+// Issue #52: a reply to a cancelled DATA/START/SET_TX_POWER frame echoes that
+// frame's sequence; it must not pass for the ABORT's ACK.
+static void test_abort_ignores_late_ack_of_cancelled_op(void)
+{
+  reset_all();
+  uint64_t sid = bring_up_fast(true);
+  uint8_t chunk[192] = {0};
+  gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, 14);
+  gdfu_proxy_poll(++now);
+  gdfu_frame_t init = last_tx();
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, init.sequence, 14, NULL, 0);
+  for (int i = 0; i < 4; ++i) gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizeof(chunk));
+  gdfu_proxy_poll(++now);
+  uint32_t seqs[4];
+  for (int i = 0; i < 4; ++i)
+  {
+    seqs[i] = last_tx().sequence;
+    finish_tx();
+  }
+  // Burst on air, ACK pending. The user cancels.
+  cmd(GDFU_PROXY_CMD_ABORT, NULL, 0);
+  gdfu_proxy_poll(++now);
+  gdfu_frame_t abort = last_tx();
+  assert(abort.type == GDFU_PKT_ABORT && abort.session_id == sid);
+  for (int i = 0; i < 4; ++i) assert(abort.sequence != seqs[i]);
+  assert(abort.sequence != init.sequence);
+  finish_tx();
+  // Late DATA ACKs for any frame of the burst change nothing.
+  for (int i = 0; i < 4; ++i)
+  {
+    inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, seqs[i], 14 + 192u * (uint32_t)(i + 1), NULL, 0);
+    assert(status_byte() == GDFU_PROXY_STATUS_BUSY);
+  }
+  // The first ABORT was lost: it goes again after GDFU_ABORT_ACK_TIMEOUT_MS, same sequence.
+  int before = s_tx_count;
+  tick(GDFU_ABORT_ACK_TIMEOUT_MS + 1);
+  assert(s_tx_count == before + 1);
+  gdfu_frame_t retry = last_tx();
+  assert(retry.type == GDFU_PKT_ABORT && retry.sequence == abort.sequence);
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, retry.sequence, 0, NULL, 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_IDLE && last_error() == 0);
+  gdfu_proxy_status_t st;
+  gdfu_proxy_status(&st);
+  assert(st.queue_count == 0 && !st.flashing);
+  // The whole ABORT budget fits inside the app's 5 s wait for IDLE.
+  assert(GDFU_ABORT_ACK_TIMEOUT_MS * GDFU_MAX_RETRIES < 5000u);
+
+  // ABORT during SET_TX_POWER: its late ACK does not end the ABORT; a session
+  // NACK to the retry (target already closed) does.
+  reset_all();
+  inject_beacon(0xAABBCCDDu, 1);
+  select_target(0xAABBCCDDu);
+  cmd(GDFU_PROXY_CMD_START_DFU, NULL, 0);
+  gdfu_proxy_poll(++now);
+  gdfu_frame_t start = last_tx();
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, start.session_id, start.sequence, 0, NULL, 0);
+  gdfu_frame_t power = last_tx();
+  assert(power.type == GDFU_PKT_SET_TX_POWER);
+  finish_tx();
+  cmd(GDFU_PROXY_CMD_ABORT, NULL, 0);
+  gdfu_proxy_poll(++now);
+  abort = last_tx();
+  assert(abort.type == GDFU_PKT_ABORT && abort.sequence != power.sequence && abort.sequence != start.sequence);
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, start.session_id, power.sequence, 0, NULL, 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_BUSY);
+  inject(GDFU_PKT_NACK, 0xAABBCCDDu, start.session_id, abort.sequence, GDFU_NACK_SESSION, NULL, 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_IDLE && last_error() == 0);
+}
+
+// The app does not wait for IDLE after a cancel, and its retry starts with
+// another ABORT. That one must not end the first ABORT's retries early.
+static void test_second_abort_keeps_aborting_over_rf(void)
+{
+  uint8_t const chain[2] = { GDFU_PROXY_CMD_ABORT, GDFU_PROXY_CMD_FINISH_DFU };
+  for (int i = 0; i < 2; ++i)
+  {
+    reset_all();
+    uint64_t sid = bring_up_streaming(192);
+    cmd(chain[i], NULL, 0);
+    gdfu_proxy_poll(++now);
+    uint32_t const first = last_tx().sequence;
+    finish_tx(); // lost: no reply
+    cmd(GDFU_PROXY_CMD_ABORT, NULL, 0);
+    gdfu_proxy_poll(++now);
+    gdfu_frame_t f = last_tx();
+    assert(f.type == GDFU_PKT_ABORT && f.session_id == sid && f.sequence != first);
+    assert(status_byte() == GDFU_PROXY_STATUS_BUSY);
+    finish_tx();
+    inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 0, NULL, 0);
+    assert(status_byte() == GDFU_PROXY_STATUS_IDLE && last_error() == 0);
+  }
+}
+
 static void test_disconnect_with_queued_data_aborts_over_rf(void)
 {
   reset_all();
@@ -715,6 +812,8 @@ int main(void)
   test_start_timeout_retries_and_reports();
   test_nack_during_start_reports_target_code();
   test_abort_while_negotiating_sends_rf_abort();
+  test_abort_ignores_late_ack_of_cancelled_op();
+  test_second_abort_keeps_aborting_over_rf();
   test_disconnect_with_queued_data_aborts_over_rf();
   test_session_expiry_during_streaming();
   test_config_write_during_session_is_busy();

@@ -68,13 +68,6 @@ static int set_packet_params(uint8_t payload_len)
 int gdfu_radio_set_tx_power(uint8_t dbm)
 {
   if (!gdfu_tx_power_valid(dbm)) return -1;
-  // The target changes power from inside a continuous-RX window. Configure in
-  // standby, as the rest of the setup does; the next recv() re-arms RX.
-  if (s_listening)
-  {
-    s_listening = false;
-    gdfu_port_cmd_write(s_standby, sizeof(s_standby));
-  }
   const uint8_t tx_params[3] = { SX1262_SET_TX_PARAMS, dbm, 0x04 };
   if (gdfu_port_cmd_write(tx_params, sizeof(tx_params)) != 0) return -1;
   s_tx_power = dbm;

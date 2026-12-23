@@ -556,19 +556,10 @@ static void service_command_chain(void)
   uint8_t cmd = s_pending_cmd;
   if (cmd == GDFU_PROXY_CMD_ABORT && s_cmd != CMD_NONE)
   {
+    // Whatever the chain waits for, the target may still hold the session. This
+    // includes a running ABORT: the app's retry sends another one at once.
     s_pending_cmd = 0;
-    bool target_may_hold_session = s_cmd == CMD_START_WAIT || s_cmd == CMD_SETPOWER_WAIT;
-    s_cmd = CMD_NONE;
-    s_done_cmd = 0;
-    if (target_may_hold_session)
-    {
-      abort_session_over_rf(ERROR_NONE);
-    }
-    else
-    {
-      clear_transfer();
-      publish_status(GDFU_PROXY_STATUS_IDLE);
-    }
+    abort_session_over_rf(ERROR_NONE);
     return;
   }
   if (cmd == 0 || s_cmd != CMD_NONE) return;

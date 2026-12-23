@@ -658,6 +658,30 @@ static void test_abort_ignores_late_ack_of_cancelled_op(void)
   assert(status_byte() == GDFU_PROXY_STATUS_IDLE && last_error() == 0);
 }
 
+// The app does not wait for IDLE after a cancel, and its retry starts with
+// another ABORT. That one must not end the first ABORT's retries early.
+static void test_second_abort_keeps_aborting_over_rf(void)
+{
+  uint8_t const chain[2] = { GDFU_PROXY_CMD_ABORT, GDFU_PROXY_CMD_FINISH_DFU };
+  for (int i = 0; i < 2; ++i)
+  {
+    reset_all();
+    uint64_t sid = bring_up_streaming(192);
+    cmd(chain[i], NULL, 0);
+    gdfu_proxy_poll(++now);
+    uint32_t const first = last_tx().sequence;
+    finish_tx(); // lost: no reply
+    cmd(GDFU_PROXY_CMD_ABORT, NULL, 0);
+    gdfu_proxy_poll(++now);
+    gdfu_frame_t f = last_tx();
+    assert(f.type == GDFU_PKT_ABORT && f.session_id == sid && f.sequence != first);
+    assert(status_byte() == GDFU_PROXY_STATUS_BUSY);
+    finish_tx();
+    inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 0, NULL, 0);
+    assert(status_byte() == GDFU_PROXY_STATUS_IDLE && last_error() == 0);
+  }
+}
+
 static void test_disconnect_with_queued_data_aborts_over_rf(void)
 {
   reset_all();
@@ -789,6 +813,7 @@ int main(void)
   test_nack_during_start_reports_target_code();
   test_abort_while_negotiating_sends_rf_abort();
   test_abort_ignores_late_ack_of_cancelled_op();
+  test_second_abort_keeps_aborting_over_rf();
   test_disconnect_with_queued_data_aborts_over_rf();
   test_session_expiry_during_streaming();
   test_config_write_during_session_is_busy();

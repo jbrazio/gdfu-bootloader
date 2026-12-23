@@ -152,6 +152,18 @@ static void test_session_expiry_and_abort(void)
   CHECK(s.confirmed_offset == 0u);
 }
 
+static void test_abort_sequence_across_wraparound(void)
+{
+  /* A 4-frame burst that crosses UINT32_MAX, then a resend of an old frame. */
+  gdfu_proxy_state_t s;
+  gdfu_proxy_init(&s);
+  s.next_sequence = 0xFFFFFFFEu;
+  s.sent_sequence_end = 0xFFFFFFFEu;
+  for (uint32_t i = 0; i < 4u; ++i) gdfu_proxy_note_sent(&s, 0xFFFFFFFEu + i);
+  gdfu_proxy_note_sent(&s, 0xFFFFFFFEu);
+  CHECK(gdfu_proxy_abort_sequence(&s) == 2u);
+}
+
 static void test_two_proxies_independent_selection(void)
 {
   /* Proxies A and B in the same vicinity are two independent state machines
@@ -213,6 +225,7 @@ int main(void)
   test_nack_is_terminal_protocol_result();
   test_tx_power_range();
   test_session_expiry_and_abort();
+  test_abort_sequence_across_wraparound();
   test_two_proxies_independent_selection();
 
   if (failures != 0)

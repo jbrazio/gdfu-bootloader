@@ -18,6 +18,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Fixed
 
+- The repeater bootloader now feeds a hardware watchdog that the application started. Before, firmware with a 30 s watchdog, such as current MeshCore development builds, reset the board after 30 s in radio DFU mode, which also stopped any update in progress.
 - Cancelling an update from the app while the Companion Bootloader waits for a data ACK no longer reports IDLE when the target did not receive the ABORT. The ABORT is now retried up to 5 times within 4 s, and a late ACK to the cancelled data frame can no longer pass for the ABORT's ACK. Pressing "Try again" right after the cancel no longer stops these retries. Before, the target could keep its session open for 30 s and refuse a new update.
 - On the fast link, a flash write failure in the middle of a 4-frame burst now reaches the app as error 11 (flash) instead of error 4 (session). The repeater holds the error until the end of the burst and writes nothing more from it.
 - After the Companion Bootloader accepts `REBOOT_TO_APP`, it refuses further commands and radio settings with `BUSY` until it resets, so an update cannot start and then be cut off. The reset also keeps its 100 ms write-response delay when the millisecond clock reads zero.

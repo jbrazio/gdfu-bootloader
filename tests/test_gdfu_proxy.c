@@ -342,6 +342,26 @@ static void test_happy_path_streams_and_finishes(void)
   assert(st.confirmed_bytes == 0);
 }
 
+// The flags byte reaches the target only when nonzero, and is never remembered:
+// a FINISH without flags after a forced one must be empty.
+static void test_finish_forwards_nonzero_flags(void)
+{
+  static const struct { uint8_t len, flags, sent; } cases[] = { { 1, 1, 1 }, { 0, 0, 0 }, { 1, 1, 1 }, { 1, 0, 0 } };
+  reset_all();
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+  {
+    uint64_t sid = bring_up_streaming(0);
+    cmd(GDFU_PROXY_CMD_FINISH_DFU, &cases[i].flags, cases[i].len);
+    gdfu_proxy_poll(++now);
+    gdfu_frame_t f = last_tx();
+    assert(f.type == GDFU_PKT_FINISH && f.length == cases[i].sent);
+    if (f.length) assert(f.payload[0] == cases[i].flags);
+    finish_tx();
+    inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, f.sequence, 0, NULL, 0);
+    assert(status_byte() == GDFU_PROXY_STATUS_IDLE);
+  }
+}
+
 static void test_queue_backpressure(void)
 {
   reset_all();
@@ -804,6 +824,7 @@ int main(void)
   test_discovery_entries_and_ttl();
   test_rejected_inputs_change_nothing();
   test_happy_path_streams_and_finishes();
+  test_finish_forwards_nonzero_flags();
   test_queue_backpressure();
   test_data_retries_fast_then_errors();
   test_legacy_target_gets_single_frames();

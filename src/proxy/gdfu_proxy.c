@@ -22,6 +22,7 @@
 #define START_ACK_TIMEOUT_MS 15000u
 #define START_RETRY_BACKOFF_MS 200u
 #define DISCOVERY_REPUBLISH_MS 1000u
+#define RX_FAILS_BEFORE_REINIT 50u // same as the ESP32 proxy
 
 typedef enum { OP_NONE = 0, OP_CONTROL, OP_DATA } op_kind_t;
 typedef enum { STAGE_TX = 0, STAGE_ACK, STAGE_RETRY } op_stage_t;
@@ -38,6 +39,7 @@ static uint8_t s_profile = GDFU_PROFILE_ID_433;
 static uint8_t s_tx_power = GDFU_DEFAULT_TX_POWER_DBM;
 static bool s_radio_ready;
 static bool s_rx_active;
+static uint8_t s_rx_fails; // consecutive failed receiver starts while idle
 static uint32_t s_now;
 
 // BLE-side counters and queue.
@@ -387,6 +389,20 @@ static void publish_discovery(void)
   ble_proxy_notify(GDFU_CHAR_DISCOVERY);
 }
 
+static void idle_rx_start(void)
+{
+  s_rx_active = gdfu_radio_rx_start() == GDFU_RADIO_DONE;
+  if (s_rx_active)
+  {
+    s_rx_fails = 0;
+  }
+  else if (++s_rx_fails >= RX_FAILS_BEFORE_REINIT)
+  {
+    s_rx_fails = 0;
+    reinit_radio(s_profile);
+  }
+}
+
 static void service_radio(void)
 {
   if (!s_radio_ready) return;
@@ -458,7 +474,7 @@ static void service_radio(void)
   // Idle: listen for beacons.
   if (!s_rx_active)
   {
-    s_rx_active = gdfu_radio_rx_start() == GDFU_RADIO_DONE;
+    idle_rx_start();
     return;
   }
   uint8_t rx_buf[GDFU_MAX_FRAME_SIZE];
@@ -475,7 +491,7 @@ static void service_radio(void)
                          bcn.length > 1u ? bcn.payload[1] : 0u, rssi, s_now);
     publish_discovery();
   }
-  s_rx_active = gdfu_radio_rx_start() == GDFU_RADIO_DONE; // keep listening
+  idle_rx_start(); // keep listening
 }
 
 // ---- command chain ----------------------------------------------------------

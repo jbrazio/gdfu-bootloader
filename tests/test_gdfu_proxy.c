@@ -47,7 +47,14 @@ int gdfu_radio_tx_poll(void)
   s_tx_active = false;
   return GDFU_RADIO_DONE;
 }
-int gdfu_radio_rx_start(void) { s_rx_active = true; return 0; }
+static int s_rx_start_rc = 0;
+static int s_rx_start_calls = 0;
+int gdfu_radio_rx_start(void)
+{
+  s_rx_start_calls++;
+  s_rx_active = s_rx_start_rc == 0;
+  return s_rx_start_rc;
+}
 int gdfu_radio_rx_poll(uint8_t *data, size_t cap, size_t *len, int8_t *rssi)
 {
   if (s_rx_len == 0) return GDFU_RADIO_PENDING;
@@ -178,6 +185,7 @@ static void reset_all(void)
   s_rx_len = 0;
   s_tx_done = false;
   s_configure_rc = 0;
+  s_rx_start_rc = 0;
   gdfu_proxy_start();
   gdfu_proxy_poll(++now);
 }
@@ -818,6 +826,73 @@ static void test_reboot_to_app_only_when_idle(void)
   assert(!gdfu_proxy_reboot_requested()); // a fresh start forgets the request
 }
 
+// Break the receiver from idle. Listening resumes right after the beacon, so
+// that restart is already the first failure.
+static void break_receiver(void)
+{
+  s_rx_start_rc = GDFU_RADIO_ERROR;
+  inject_beacon(0xAABBCCDDu, 1);
+  assert(!s_rx_active);
+}
+
+static void test_idle_rx_failures_reinit_radio(void)
+{
+  reset_all();
+  uint8_t profile = 2, power = 14;
+  gdfu_proxy_write(GDFU_CHAR_RADIO_CONFIG, &profile, 1);
+  gdfu_proxy_write(GDFU_CHAR_TX_POWER, &power, 1);
+  gdfu_proxy_poll(++now);
+  assert(s_rx_active);
+
+  int calls = s_configure_calls;
+  break_receiver();
+  tick(48);
+  assert(s_configure_calls == calls); // 49 failures
+  s_profile = s_power = 0;
+  tick(1);
+  assert(s_configure_calls == calls + 1); // the 50th
+  assert(s_profile == 2 && s_power == 14);
+  tick(49);
+  assert(s_configure_calls == calls + 1); // the count starts again
+  tick(1);
+  assert(s_configure_calls == calls + 2);
+
+  // A successful start from the idle poll clears the count.
+  tick(49);
+  s_rx_start_rc = 0;
+  tick(1);
+  assert(s_rx_active);
+  break_receiver();
+  tick(48);
+  assert(s_configure_calls == calls + 2);
+
+  // So does the restart after a received frame.
+  s_rx_start_rc = 0;
+  tick(1);
+  inject_beacon(0xAABBCCDDu, 1);
+  break_receiver();
+  tick(48);
+  assert(s_configure_calls == calls + 2);
+
+  // If the reinit fails, the radio stays off until the app resets it.
+  s_configure_rc = -1;
+  tick(1);
+  assert(s_configure_calls == calls + 3);
+  s_configure_rc = 0;
+  s_rx_start_rc = 0;
+  int starts = s_rx_start_calls;
+  tick(200);
+  assert(s_configure_calls == calls + 3 && s_rx_start_calls == starts);
+  cmd(GDFU_PROXY_CMD_RESET_RADIO, NULL, 0);
+  tick(2);
+  assert(s_rx_active);
+
+  profile = 1;
+  power = 10;
+  gdfu_proxy_write(GDFU_CHAR_RADIO_CONFIG, &profile, 1);
+  gdfu_proxy_write(GDFU_CHAR_TX_POWER, &power, 1);
+}
+
 int main(void)
 {
   test_reads_match_contract();
@@ -841,6 +916,7 @@ int main(void)
   test_clock_wrap_keeps_timeouts_working();
   test_status_reports_flashing_and_rf_busy();
   test_reboot_to_app_only_when_idle();
+  test_idle_rx_failures_reinit_radio();
   puts("gdfu_proxy ok");
   return 0;
 }

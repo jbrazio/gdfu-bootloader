@@ -17,6 +17,7 @@
 #include "nrf_error.h"
 #include "nrf_ficr.h"
 #include "nrf_nvic.h"
+#include "nrf_wdt.h"
 
 extern uint32_t board_millis(void);
 
@@ -294,6 +295,13 @@ uint32_t dfu_transport_radio_update_start(void)
   bool led_advertising = true; // main.c set STATE_GFSK_ADVERTISING before entry
   while (!m_done)
   {
+    // Feed the watchdog in case the application enabled it: it keeps running
+    // through a soft reset and cannot be stopped.
+    if (nrf_wdt_started(NRF_WDT))
+    {
+      for (uint8_t i = 0; i < 8; i++) nrf_wdt_reload_request_set(NRF_WDT, i);
+    }
+
     bool const advertising = (m_session.state == GDFU_STATE_ADVERTISING);
     if (advertising && !upload_attempted &&
         (board_millis() - entered_ms) >= GDFU_IDLE_TIMEOUT_MS &&

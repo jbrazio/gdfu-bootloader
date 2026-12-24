@@ -13,6 +13,7 @@
 #include "gdfu_radio_hal.h"
 #include "nrf_error.h"
 #include "nrf_ficr.h"
+#include "nrf_wdt.h"
 
 #define TARGET 0xAABBCCDDu
 #define SID 0x1122334455667788ULL
@@ -22,6 +23,8 @@ static NRF_FICR_Type s_ficr = { { TARGET, 0 } };
 static NRF_POWER_Type s_power;
 NRF_FICR_Type *NRF_FICR = &s_ficr;
 NRF_POWER_Type *NRF_POWER = &s_power;
+static NRF_WDT_Type s_wdt;
+NRF_WDT_Type *NRF_WDT = &s_wdt;
 uint8_t g_bank0[16];
 static uint32_t s_ms;
 uint32_t board_millis(void) { return s_ms; }
@@ -325,6 +328,25 @@ static void test_abort_and_fresh_session_reset_fast_state(void)
   assert(s_sent_count == 3);
 }
 
+// An application watchdog keeps running in the bootloader: every pass of the
+// loop must feed all channels, while advertising and during a session.
+static void test_feeds_running_watchdog(void)
+{
+  for (int started = 0; started <= 1; ++started)
+  {
+    reset();
+    memset(&s_wdt, 0, sizeof(s_wdt));
+    s_wdt.started = started != 0;
+    push_empty();
+    bring_up(-1);
+    push_data(2, 0, 14, false);
+    push_empty();
+    run();
+    // One pass per scripted window, plus the one that finds the script empty.
+    for (int i = 0; i < 8; ++i) assert(s_wdt.feeds[i] == (started ? (uint32_t) s_script_len + 1u : 0u));
+  }
+}
+
 int main(void)
 {
   test_legacy_stop_and_wait();
@@ -333,6 +355,7 @@ int main(void)
   test_fast_lost_frame_recovers_from_confirmed_offset();
   test_fast_mid_burst_flash_failure_keeps_its_error();
   test_abort_and_fresh_session_reset_fast_state();
+  test_feeds_running_watchdog();
   puts("dfu_transport_radio ok");
   return 0;
 }

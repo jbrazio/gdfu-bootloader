@@ -623,7 +623,8 @@ static void service_command_chain(void)
       publish_status(s_radio_ready ? GDFU_PROXY_STATUS_IDLE : GDFU_PROXY_STATUS_ERROR);
       break;
     case GDFU_PROXY_CMD_FINISH_DFU:
-      if (send_frame(GDFU_PKT_FINISH, NULL, 0, GDFU_FINISH_ACK_TIMEOUT_MS, GDFU_MAX_RETRIES))
+      // Zero flags go out as an empty FINISH, which every bootloader accepts.
+      if (send_frame(GDFU_PKT_FINISH, s_pending_payload, s_pending_payload[0] ? 1u : 0u, GDFU_FINISH_ACK_TIMEOUT_MS, GDFU_MAX_RETRIES))
       {
         s_cmd = CMD_FINISH_WAIT;
       }
@@ -746,8 +747,11 @@ static void write_command(const uint8_t *data, size_t length)
       s_pending_cmd = cmd;
       publish_status(GDFU_PROXY_STATUS_BUSY);
       break;
-    case GDFU_PROXY_CMD_RESET_RADIO:
     case GDFU_PROXY_CMD_FINISH_DFU:
+      s_pending_payload[0] = length > 1 ? data[1] : 0u; // optional flags
+      s_pending_cmd = cmd;
+      break;
+    case GDFU_PROXY_CMD_RESET_RADIO:
       s_pending_cmd = cmd;
       break;
     case GDFU_PROXY_CMD_REBOOT_TO_APP:

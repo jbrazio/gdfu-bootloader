@@ -16,7 +16,7 @@ GDFU app → Bluetooth → Proxy → Radio link → Target bootloader
 There are two ways to provide the proxy:
 
 - **A. Use a standalone proxy.** Install GDFU Proxy on a separate ESP32 radio board. Follow its [hardware list](https://github.com/jbrazio/gdfu-proxy/blob/dev/README.md#supported-hardware) and [installation instructions](https://github.com/jbrazio/gdfu-proxy/blob/dev/README.md#installation). It can store firmware packages.
-- **B. Use your personal radio.** Install the special [Companion Bootloader](#companion-bootloader). Hold the DFU button while resetting the radio to start companion DFU mode. A normal reset runs its installed firmware. The app sends each package because this bootloader has no package storage.
+- **B. Use your personal radio.** Install the special [Companion Bootloader](#companion-bootloader). Hold the DFU button while resetting the radio to start companion DFU mode. The RAK3401 1W has no DFU button; start it from firmware that has an OTA command, such as ZephCore (`start ota`). MeshCore companion firmware does not have this command. A normal reset runs its installed firmware. The app sends each package because this bootloader has no package storage.
 
 Both options need a target with its own GDFU target bootloader. Preparing the proxy alone is not enough.
 
@@ -56,7 +56,7 @@ For option B, follow [Companion Bootloader](#companion-bootloader) below. Do not
 ## Step 3. Connect and update
 
 1. Enable Bluetooth and open GDFU on Android or iOS. Allow the requested permissions.
-2. Power the ESP32 proxy, or hold the personal radio's DFU button while resetting it to start companion DFU mode.
+2. Power the ESP32 proxy, or hold the personal radio's DFU button while resetting it to start companion DFU mode. On a RAK3401 1W, send `start ota` to its ZephCore firmware instead.
 3. Scan and connect from within GDFU. Select the proxy name, which starts with `GDFU 0x`.
 4. Set the proxy's radio profile to match the target bootloader's band.
 
@@ -64,7 +64,7 @@ For option B, follow [Companion Bootloader](#companion-bootloader) below. Do not
 
 This Android warning applies to the ESP32 proxy, not the Companion Bootloader.
 
-5. On the target, hold the DFU button while resetting it to enter radio DFU mode. Double reset selects USB DFU instead.
+5. On the target, hold the DFU button while resetting it to enter radio DFU mode. Double reset selects USB DFU instead. A RAK3401 1W has no DFU button; send `start ota` to its firmware. This needs ZephCore, or a MeshCore repeater, room server or sensor build that includes [meshcore-dev/MeshCore#3938](https://github.com/meshcore-dev/MeshCore/pull/3938) (in MeshCore `dev`, not yet in its default branch).
 6. In GDFU, select **Discover targets** and choose the correct board.
 7. Select compatible firmware from the app's library or import a compatible Nordic DFU ZIP package. Check the exact board and role before starting.
 8. Start the update. Keep the app connected and both radios powered. Wait for the result, then check the target's firmware.
@@ -93,7 +93,7 @@ It is a fork of [OTAFIX](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTA
 - Build-tested with GFSK: `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble`, `xiao_nrf52840_ble_sense`, `wio_tracker_l1`.
 - Other boards build stock BLE/USB DFU with `GFSK_DFU_REPEATER=0`; see [board definitions](src/boards/).
 
-GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. Optional `SX1262_RXEN_PIN` and `SX1262_POWER_EN_PIN` support board-specific radio front ends. A successful build does not confirm that the board has a radio or that DFU works on the hardware.
+GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. Optional `SX1262_RXEN_PIN`, `SX1262_POWER_EN_PIN` and `SX1262_PA_SUPPLY_EN_PIN` support board-specific radio front ends. A successful build does not confirm that the board has a radio or that DFU works on the hardware.
 
 ### Radio profiles
 
@@ -157,12 +157,13 @@ This bootloader is for option B, the personal radio that sends updates to other 
 | --- | --- | --- | --- |
 | Heltec T114 | SX1262 | `heltec_t114_companion-<version>` | Hardware-tested |
 | Seeed Wio Tracker L1 | SX1262 | `wio_tracker_l1_companion-<version>` | Build-tested, not hardware-validated |
+| RAKwireless RAK3401 1W | SX1262 | `wiscore_rak3401_companion-<version>` | Hardware-tested at 868 MHz; no DFU button |
 
 1. Back up the personal radio's firmware and configuration.
 2. Connect it by USB and open the [meshcore.pt bootloader flasher](https://www.meshcore.pt/en/tools/bootloader).
 3. Select the exact board and its GDFU Companion Bootloader. If a matching image or USB installation method is not available, use [Build and flash](#build-and-flash). Do not use a target `repeater` image for this role.
 4. Follow the installation prompts. Restore compatible radio firmware if installation erased it.
-5. Hold the DFU button while resetting to start companion DFU mode. Connect from GDFU and choose the target's radio profile.
+5. Hold the DFU button while resetting to start companion DFU mode. On a RAK3401 1W, send `start ota` to its ZephCore firmware, over USB or from the app's command line. MeshCore companion firmware does not have this command. Connect from GDFU and choose the target's radio profile.
 6. Reset normally to return to the installed radio firmware, or use the app's Return to firmware button (`REBOOT_TO_APP`, command `6`) while no update is running.
 
 For source builds, `GFSK_DFU_COMPANION=1` selects the Companion Bootloader instead of the target bootloader. Do not combine it with `GFSK_DFU_REPEATER=1`.
@@ -170,6 +171,10 @@ For source builds, `GFSK_DFU_COMPANION=1` selects the Companion Bootloader inste
 The Bluetooth name is `GDFU 0x` followed by the last 7 hex digits of the BLE address. For example, `F0:0D:CA:FE:BE:EF` gives `GDFU 0xAFEBEEF`. It uses the same [core BLE service as the ESP32 proxy](https://github.com/jbrazio/gdfu-proxy/blob/dev/README.md#ble-interface), without file storage. Boards with a screen show the companion state, selected target, frequency, queue depth and update progress.
 
 One `<board>_companion-<version>` image covers the 433, 868 and 915 MHz profiles. The app selects the profile and TX power. The radio hardware and antenna must support the band you choose.
+
+The TX power in the app is the SX1262 output. On a board with an external power amplifier, such as the RAK3401 1W, the amplifier adds gain, so the power at the antenna is higher. Take this into account for local power limits.
+
+Boards without a user button (`BOARD_NO_DFU_BUTTON`, e.g. `wiscore_rak3401`) never read a pin at reset. Their Companion Bootloader starts only when the firmware asks for OTA DFU through `GPREGRET`, or when no valid firmware is installed.
 
 The Companion Bootloader has no UF2 drive and cannot receive target firmware updates over GDFU radio. Use SWD or `adafruit-nrfutil` over USB serial to flash it. Double reset, or the serial `GPREGRET` magic set by firmware, still enters USB DFU. The app does not show a storage page for this proxy.
 

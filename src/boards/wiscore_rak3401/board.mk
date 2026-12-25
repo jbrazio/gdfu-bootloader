@@ -9,3 +9,8 @@ endif
 ifeq ($(GFSK_DFU_COMPANION),1)
 CFLAGS += -DGFSK_DFU_COMPANION=1
 endif
+
+# Ships a Companion Bootloader image (wiscore_rak3401_companion-<version>) in CI releases.
+# No DFU button: it starts on a request from the installed firmware (ZephCore `start ota`)
+# or when no valid firmware is installed.
+GDFU_PROXY_BOARD = 1

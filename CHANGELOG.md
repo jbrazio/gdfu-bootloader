@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Added
 
+- RAKwireless RAK3401 1W (`wiscore_rak3401`) runs the Companion Bootloader, image `wiscore_rak3401_companion-<version>`. The board has no user button, so the Companion Bootloader starts when the installed firmware requests it (ZephCore `start ota`) or when no valid firmware is installed. A plain reset runs the installed firmware. Entry, return and full updates of a RAK4631 at 868 MHz tested on hardware.
 - Seeed Wio Tracker L1 (`wio_tracker_l1`) now also builds the repeater bootloader for the 433, 868 and 915 MHz bands, image `wio_tracker_l1_repeater-<version>_<band>`. Build-tested only, not yet run on hardware.
 - Fast link for GFSK updates. The repeater announces it in its beacon, and a proxy that supports it turns it on for the session. Both radios then keep their TCXO running, so a reply goes out 3 ms after a frame instead of about 8 ms, and the proxy sends data in bursts of 4 frames with one ACK. A 424 KB application streams in about 61 s instead of 100 s. The Companion Bootloader and the ESP32 proxy with an SX1262 support it. With an older proxy or bootloader on either end, the update uses the old link.
 - The Companion Bootloader can return to the installed application over BLE. Write `6` (`REBOOT_TO_APP`) to the command characteristic while no update is running: the board closes the connection and boots the application, even if the DFU button is still held. During an update the command is refused with `BUSY`. With no valid application the board comes back up in the Companion Bootloader.
@@ -18,6 +19,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Fixed
 
+- RAK3401 1W: the repeater and companion bootloaders now switch on the 5 V supply of the external power amplifier before they use the radio. Before, nothing in the bootloader switched this supply on. They also no longer read the unconnected button pin at reset.
 - A repeater waiting for an update now sends its beacon only every 5 s. Before, it also sent one after every radio frame it heard, which could block the replies of another repeater being updated nearby.
 - The Companion Bootloader now passes on the "force" choice when you confirm an update to a bootloader for another board or band, or one without radio DFU. Before, the target erased its firmware, received the whole image and then rejected it with NACK 15.
 - The Companion Bootloader now restarts its radio after 50 failed attempts in a row to start the receiver. Before, a blocked radio chip stopped target discovery until you reset the board or the radio. It also restarts the radio within about a second if the chip stops responding or resets itself while it listens for targets.

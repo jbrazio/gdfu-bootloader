@@ -162,6 +162,13 @@ bool is_ota(void) {
 }
 
 static void check_dfu_mode(void);
+
+// Boards with no user button (BOARD_NO_DFU_BUTTON) never treat a pin as a DFU request.
+#ifdef BOARD_NO_DFU_BUTTON
+#define dfu_button_pressed(pin) false
+#else
+#define dfu_button_pressed(pin) button_pressed(pin)
+#endif
 #if !defined(GFSK_DFU_REPEATER) || (GFSK_DFU_REPEATER != 1)
 static uint32_t ble_stack_init(void);
 #endif
@@ -275,10 +282,10 @@ static void check_dfu_mode(void) {
 
   /*------------- Determine DFU mode (Serial, OTA, FRESET or normal) -------------*/
   // DFU button pressed
-  dfu_start = dfu_start || button_pressed(BUTTON_DFU);
+  dfu_start = dfu_start || dfu_button_pressed(BUTTON_DFU);
 
   // DFU + FRESET are pressed --> OTA
-  _ota_dfu = _ota_dfu || (button_pressed(BUTTON_DFU) && button_pressed(BUTTON_FRESET));
+  _ota_dfu = _ota_dfu || (dfu_button_pressed(BUTTON_DFU) && dfu_button_pressed(BUTTON_FRESET));
 
   bool const valid_app = bootloader_app_is_valid();
   bool const just_start_app = valid_app && !dfu_start && (*dbl_reset_mem) == DFU_DBL_RESET_APP;

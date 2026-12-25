@@ -18,6 +18,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Fixed
 
+- Firmware can read the bootloader version again on the Pro Micro, SenseCAP Solar, RAK and XIAO boards. In 2026.12.4-rc4, `get bootloader.ver` returned `unknown` on these boards, and `start ota` treated GDFU as a stock BLE bootloader.
 - A repeater waiting for an update now sends its beacon only every 5 s. Before, it also sent one after every radio frame it heard, which could block the replies of another repeater being updated nearby.
 - The Companion Bootloader now passes on the "force" choice when you confirm an update to a bootloader for another board or band, or one without radio DFU. Before, the target erased its firmware, received the whole image and then rejected it with NACK 15.
 - The Companion Bootloader now restarts its radio after 50 failed attempts in a row to start the receiver. Before, a blocked radio chip stopped target discovery until you reset the board or the radio. It also restarts the radio within about a second if the chip stops responding or resets itself while it listens for targets.

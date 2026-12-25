@@ -182,12 +182,14 @@ class BootloaderMakeTests(unittest.TestCase):
         self.assertIn("-DUF2_VERSION='\"gdfu-", output)
         self.assertIn("-DBLEDIS_FW_VERSION='\"gdfu-", output)
 
-    def test_companion_keeps_uf2_version_marker(self) -> None:
-        # No ghostfat in the companion image: main.c's marker must survive -gc-sections (MeshCore bootloader.ver).
-        output = self.make_dry_run("GFSK_DFU_COMPANION=1")
-
-        self.assertNotIn("ghostfat.c", output)
-        self.assertIn("--undefined=uf2_version_marker", output)
+    def test_version_marker_has_fixed_address(self) -> None:
+        # The linker ASSERT fails the build if applications cannot find the marker (MeshCore bootloader.ver).
+        root = Path(__file__).parents[1]
+        self.assertIn('section(".bootloaderVersion")', (root / "src/main.c").read_text())
+        for script in ("nrf52840.ld", "nrf52840_debug.ld"):
+            text = (root / "linker" / script).read_text()
+            self.assertIn("KEEP(*(.bootloaderVersion))", text)
+            self.assertIn("ASSERT(uf2_version_marker >= 0xFB000", text)
 
     def test_t114_zero_selects_stock_ble_transport(self) -> None:
         output = self.make_dry_run("GFSK_DFU_REPEATER=0")

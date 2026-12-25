@@ -14,9 +14,11 @@
 #endif
 #define GDFU_SESSION_TIMEOUT_MS 30000u
 #define GDFU_DATA_ACK_TIMEOUT_MS 2000u // target: receive window per idle tick
-// Proxy, per DATA attempt (transmit and ACK window). A DATA round trip takes
-// under 15 ms, so a lost frame is resent after 100 ms instead of 2 s; 40 total
-// transmissions keep the per-frame retry budget near 5 s.
+// Proxy, per DATA attempt (transmit and ACK window). A full DATA frame takes
+// 23.5 ms on air (226 bytes + 9 bytes of PHY framing at 80 kbps) and the
+// DATA + ACK exchange about 31-36 ms, so a lost frame is resent after 100 ms
+// instead of 2 s; 40 total transmissions keep the per-frame retry budget near
+// 5 s. See docs/PROTOCOL_DFU_GFSK.md, "Timing and retries".
 #define GDFU_DATA_RETRY_TIMEOUT_MS 100u
 #define GDFU_DATA_MAX_TX 40u
 
@@ -30,6 +32,9 @@
 #define GDFU_WINDOW_FRAMES 4u
 #define GDFU_CONTROL_TIMEOUT_MS 10000u
 #define GDFU_MAX_RETRIES 5u
+// Proxy, per ABORT attempt. The target ACKs an ABORT at once, and
+// GDFU_MAX_RETRIES attempts take about 4 s, inside the app's 5 s wait for IDLE.
+#define GDFU_ABORT_ACK_TIMEOUT_MS 800u
 #define GDFU_FINISH_ACK_WINDOW_MS 12000u
 #define GDFU_FINISH_ACK_TIMEOUT_MS 2000u // proxy: per FINISH attempt
 #define GDFU_DEFAULT_TX_POWER_DBM 10u

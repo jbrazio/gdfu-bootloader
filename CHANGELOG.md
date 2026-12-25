@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. Format inspired
 ### Added
 
 - RAKwireless RAK3401 1W (`wiscore_rak3401`) runs the Companion Bootloader, image `wiscore_rak3401_companion-<version>`. The board has no user button, so the Companion Bootloader starts when the installed firmware requests it (ZephCore `start ota`) or when no valid firmware is installed. A plain reset runs the installed firmware. Entry, return and full updates of a RAK4631 at 868 MHz tested on hardware.
+- Seeed Wio Tracker L1 (`wio_tracker_l1`) now also builds the repeater bootloader for the 433, 868 and 915 MHz bands, image `wio_tracker_l1_repeater-<version>_<band>`. Build-tested only, not yet run on hardware.
 - Fast link for GFSK updates. The repeater announces it in its beacon, and a proxy that supports it turns it on for the session. Both radios then keep their TCXO running, so a reply goes out 3 ms after a frame instead of about 8 ms, and the proxy sends data in bursts of 4 frames with one ACK. A 424 KB application streams in about 61 s instead of 100 s. The Companion Bootloader and the ESP32 proxy with an SX1262 support it. With an older proxy or bootloader on either end, the update uses the old link.
 - The Companion Bootloader can return to the installed application over BLE. Write `6` (`REBOOT_TO_APP`) to the command characteristic while no update is running: the board closes the connection and boots the application, even if the DFU button is still held. During an update the command is refused with `BUSY`. With no valid application the board comes back up in the Companion Bootloader.
 
@@ -19,7 +20,15 @@ All notable changes to this project are documented in this file. Format inspired
 ### Fixed
 
 - RAK3401 1W: the repeater and companion bootloaders now switch on the 5 V supply of the external power amplifier before they use the radio. Before, nothing in the bootloader switched this supply on. They also no longer read the unconnected button pin at reset.
+- A repeater waiting for an update now sends its beacon only every 5 s. Before, it also sent one after every radio frame it heard, which could block the replies of another repeater being updated nearby.
+- The Companion Bootloader now passes on the "force" choice when you confirm an update to a bootloader for another board or band, or one without radio DFU. Before, the target erased its firmware, received the whole image and then rejected it with NACK 15.
+- The Companion Bootloader now restarts its radio after 50 failed attempts in a row to start the receiver. Before, a blocked radio chip stopped target discovery until you reset the board or the radio. It also restarts the radio within about a second if the chip stops responding or resets itself while it listens for targets.
+- The repeater bootloader now feeds a hardware watchdog that the application started. Before, firmware with a 30 s watchdog, such as current MeshCore development builds, reset the board after 30 s in radio DFU mode, which also stopped any update in progress.
+- Cancelling an update from the app while the Companion Bootloader waits for a data ACK no longer reports IDLE when the target did not receive the ABORT. The ABORT is now retried up to 5 times within 4 s, and a late ACK to the cancelled data frame can no longer pass for the ABORT's ACK. Pressing "Try again" right after the cancel no longer stops these retries. Before, the target could keep its session open for 30 s and refuse a new update.
+- On the fast link, a flash write failure in the middle of a 4-frame burst now reaches the app as error 11 (flash) instead of error 4 (session). The repeater holds the error until the end of the burst and writes nothing more from it.
+- After the Companion Bootloader accepts `REBOOT_TO_APP`, it refuses further commands and radio settings with `BUSY` until it resets, so an update cannot start and then be cut off. The reset also keeps its 100 ms write-response delay when the millisecond clock reads zero.
 - A USB bootloader-only update no longer writes the staged image over ZephCore's settings. The staging area ends at `0xD0000` instead of `0xD4000`. When the firmware leaves less than one bootloader of free flash below that address, the update erases the firmware, as before.
+- SX1262 boards now calibrate image rejection for the band they use on the 433 and 868 MHz profiles. Before, 433 MHz used the 868 MHz calibration values, and the 868 MHz calibration range stopped just below the 864.1 MHz profile frequency. A bench test at 433 MHz showed no significant change in reception.
 
 ## [2026.12.3] - 2026-12-13
 

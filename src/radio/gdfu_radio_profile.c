@@ -16,13 +16,14 @@ uint32_t gdfu_profile_frequency_hz(uint8_t profile)
   return gdfu_profile_valid(profile) ? s_frequency_hz[profile] : 0u;
 }
 
-// SX1262 datasheet table 9-2.
+// SX1262 datasheet table 9-2. If a profile frequency changes, the calibration
+// range must include the new frequency, here and in gdfu-proxy.
 gdfu_cal_image_t gdfu_profile_cal_image(uint8_t profile)
 {
   uint32_t const hz = gdfu_profile_frequency_hz(profile);
   if (hz > 900000000u) return (gdfu_cal_image_t){ 0xE1, 0xE9 }; // 902–928 MHz
-  if (hz > 800000000u) return (gdfu_cal_image_t){ 0xD7, 0xD8 }; // 863–870 MHz
-  return (gdfu_cal_image_t){ 0xD7, 0xDB };                      // 430–440 MHz
+  if (hz > 800000000u) return (gdfu_cal_image_t){ 0xD7, 0xDB }; // 863–870 MHz
+  return (gdfu_cal_image_t){ 0x6B, 0x6F };                      // 430–440 MHz
 }
 
 uint32_t gdfu_profile_rf_reg(uint32_t frequency_hz)

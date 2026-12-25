@@ -335,6 +335,7 @@ CFLAGS += \
 	-mfpu=fpv4-sp-d16 \
 	-ggdb \
 	-Os \
+	-flto \
 	-ffunction-sections \
 	-fdata-sections \
 	-fno-builtin \
@@ -379,6 +380,10 @@ endif
 # Defined Symbol (MACROS)
 CFLAGS += -D__HEAP_SIZE=0
 CFLAGS += -DCONFIG_GPIO_AS_PINRESET
+
+# Boot straight into main() without the C library startup (crt0, exit, atexit).
+# The Nordic startup file clears .bss instead. Static constructors do not run.
+CFLAGS += -D__STARTUP_CLEAR_BSS -D__START=main
 
 # Skip defining CONFIG_NFCT_PINS_AS_GPIOS if the device uses the NFCT.
 ifneq ($(USE_NFCT),yes)
@@ -429,7 +434,7 @@ LDFLAGS += \
 	-Wl,-L,linker -Wl,-T,$(LD_FILE) \
 	-Wl,--print-memory-usage \
 	-Wl,-Map=$@.map -Wl,-cref -Wl,-gc-sections \
-	-specs=nosys.specs -specs=nano.specs
+	-nostartfiles -specs=nosys.specs -specs=nano.specs
 
 LIBS += -lm -lc
 

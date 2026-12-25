@@ -15,6 +15,7 @@
 #define SX_GET_RX_BUFFER_STATUS 0x13
 #define SX_GET_PACKET_STATUS 0x14
 #define SX_READ_BUFFER 0x1E
+#define SX_READ_REGISTER 0x1D
 #define SX_SET_DIO2_AS_RF_SWITCH 0x9D
 #define SX_SET_DIO3_AS_TCXO 0x97
 #define SX_SET_TX_PARAMS 0x8E
@@ -28,6 +29,8 @@ static uint16_t s_irq;
 static uint8_t s_rx_len;
 static uint8_t s_rssi_sync;
 static uint8_t s_payload[255];
+static uint8_t s_status, s_rx_gain; // status byte, RX gain register 0x08AC
+static int s_read_rc;
 
 int gdfu_port_init(void) { return 0; }
 static uint32_t s_us; // fake clock: every read advances it 100 us
@@ -48,13 +51,16 @@ int gdfu_port_cmd_write(const uint8_t *cmd, size_t len)
 int gdfu_port_cmd_read(const uint8_t *wbuf, uint16_t wlen, uint8_t *rbuf, uint16_t rlen)
 {
   (void) wlen;
+  if (s_read_rc != 0) return s_read_rc;
   memset(rbuf, 0, rlen);
+  rbuf[0] = s_status;
   switch (wbuf[0])
   {
     case SX_GET_IRQ_STATUS: rbuf[1] = (uint8_t)(s_irq >> 8); rbuf[2] = (uint8_t) s_irq; break;
     case SX_GET_RX_BUFFER_STATUS: rbuf[1] = s_rx_len; rbuf[2] = 0; break;
     case SX_GET_PACKET_STATUS: rbuf[2] = s_rssi_sync; break;
     case SX_READ_BUFFER: memcpy(&rbuf[1], s_payload, rlen - 1); break;
+    case SX_READ_REGISTER: if (wbuf[1] == 0x08 && wbuf[2] == 0xAC) rbuf[1] = s_rx_gain; break;
     default: break;
   }
   return 0;
@@ -195,6 +201,22 @@ int main(void)
   reset_log();
   assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1);
   assert(count_cmd(SX_SET_RX) == 1);
+
+  // Health check: RX mode (0x5) and the configured gain, read without a write.
+  reset_log();
+  s_status = 0xD2;
+  s_rx_gain = 0x96;
+  assert(gdfu_radio_rx_healthy());
+  s_status = 0xA2; // STBY_RC
+  assert(!gdfu_radio_rx_healthy());
+  s_status = 0xD2;
+  s_rx_gain = 0x94; // reset value: listening, but with the configuration lost
+  assert(!gdfu_radio_rx_healthy());
+  s_rx_gain = 0x96;
+  s_read_rc = -1; // BUSY stuck high
+  assert(!gdfu_radio_rx_healthy());
+  s_read_rc = 0;
+  assert(s_log_count == 0);
 
   // Sleep turns the TCXO off.
   reset_log();

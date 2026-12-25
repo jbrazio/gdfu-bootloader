@@ -27,6 +27,9 @@ int gdfu_radio_rx_start(void);
 // DONE: frame copied, *length and *rssi set. PENDING: still listening (CRC
 // failures restart RX silently). ERROR: chip or buffer problem; RX stopped.
 int gdfu_radio_rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *rssi);
+// Reads the chip without stopping reception. False: it does not answer, is not
+// in RX, or lost its configuration (reset). rx_poll cannot see any of these.
+bool gdfu_radio_rx_healthy(void);
 
 // Blocking API (target); built on the calls above with the compiled-in profile.
 int gdfu_radio_init(void);

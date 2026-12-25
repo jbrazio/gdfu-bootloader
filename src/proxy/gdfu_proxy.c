@@ -684,7 +684,12 @@ void gdfu_proxy_poll(uint32_t now_ms)
 {
   s_now = now_ms;
 
-  if ((uint32_t)(s_now - s_last_discovery_ms) >= DISCOVERY_REPUBLISH_MS) publish_discovery();
+  if ((uint32_t)(s_now - s_last_discovery_ms) >= DISCOVERY_REPUBLISH_MS)
+  {
+    publish_discovery();
+    // No beacon for a second: silence, or a dead radio, which keeps DIO1 low.
+    if (s_rx_active && !gdfu_radio_rx_healthy()) reinit_radio(s_profile);
+  }
 
   if (s_abort_on_disconnect)
   {

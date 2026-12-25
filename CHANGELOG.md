@@ -18,6 +18,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Fixed
 
+- A repeater waiting for an update now sends its beacon only every 5 s. Before, it also sent one after every radio frame it heard, which could block the replies of another repeater being updated nearby.
 - The Companion Bootloader now passes on the "force" choice when you confirm an update to a bootloader for another board or band, or one without radio DFU. Before, the target erased its firmware, received the whole image and then rejected it with NACK 15.
 - The Companion Bootloader now restarts its radio after 50 failed attempts in a row to start the receiver. Before, a blocked radio chip stopped target discovery until you reset the board or the radio.
 - The repeater bootloader now feeds a hardware watchdog that the application started. Before, firmware with a 30 s watchdog, such as current MeshCore development builds, reset the board after 30 s in radio DFU mode, which also stopped any update in progress.

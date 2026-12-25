@@ -94,15 +94,12 @@ class RadioSourceTests(unittest.TestCase):
         self.assertIn("GFSK_DFU == 1", source)
 
     def test_target_beacons_every_five_seconds_while_advertising(self) -> None:
-        """Advertising receive windows define beacon cadence."""
+        """Advertising receive windows last until the next beacon is due."""
         root = Path(__file__).parents[1] / "src" / "radio"
         config = (root / "gdfu_config.h").read_text(encoding="utf-8")
         transport = (root / "dfu_transport_radio.c").read_text(encoding="utf-8")
         self.assertIn("#define GDFU_BEACON_INTERVAL_MS 5000u", config)
-        self.assertIn(
-            "(m_session.state == GDFU_STATE_ADVERTISING) ? GDFU_BEACON_INTERVAL_MS : GDFU_DATA_ACK_TIMEOUT_MS",
-            transport,
-        )
+        self.assertIn("timeout_ms = GDFU_BEACON_INTERVAL_MS - (now_ms - m_last_beacon_ms);", transport)
 
     def test_gfsk_led_pattern_only_while_advertising(self) -> None:
         root = Path(__file__).parents[1] / "src"

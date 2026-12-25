@@ -32,6 +32,7 @@ static bool m_fast = false;
 // 0 = none. Cleared with the session.
 static gdfu_nack_code_t m_burst_fail = 0;
 static dfu_start_packet_t m_start_packet;
+static uint32_t m_last_beacon_ms;
 
 static void dfu_cb_handler(uint32_t packet, uint32_t result, uint8_t *p_data)
 {
@@ -247,6 +248,7 @@ static void recover_session(void)
   m_burst_fail = 0;
   gdfu_session_recover(&m_session);
   gdfu_session_advertise(&m_session);
+  m_last_beacon_ms = board_millis() - GDFU_BEACON_INTERVAL_MS; // beacon at once
 }
 
 static void send_beacon(uint32_t target_id)
@@ -290,6 +292,7 @@ uint32_t dfu_transport_radio_update_start(void)
   // START is the point of no return: it erases the app slot. Before it, the
   // slot is untouched, so an idle target can safely go back to the app.
   uint32_t const entered_ms = board_millis();
+  m_last_beacon_ms = entered_ms - GDFU_BEACON_INTERVAL_MS; // beacon at once
   bool upload_attempted = false;
 
   bool led_advertising = true; // main.c set STATE_GFSK_ADVERTISING before entry
@@ -317,14 +320,23 @@ uint32_t dfu_transport_radio_update_start(void)
       led_advertising = advertising;
       led_state(advertising ? STATE_GFSK_ADVERTISING : STATE_BLE_DISCONNECTED);
     }
+    uint32_t timeout_ms = GDFU_DATA_ACK_TIMEOUT_MS;
     if (advertising)
     {
-      send_beacon(target_id);
+      // Beacon on the interval only, never in answer to a received frame: it
+      // would collide with the reply of the target that frame was for.
+      // One clock read, so the time left stays in 1..GDFU_BEACON_INTERVAL_MS.
+      uint32_t const now_ms = board_millis();
+      if (now_ms - m_last_beacon_ms >= GDFU_BEACON_INTERVAL_MS)
+      {
+        m_last_beacon_ms = now_ms;
+        send_beacon(target_id);
+      }
+      timeout_ms = GDFU_BEACON_INTERVAL_MS - (now_ms - m_last_beacon_ms);
     }
 
     size_t rx_len = 0;
-    int rc = gdfu_radio_recv(rx_raw, sizeof(rx_raw), &rx_len,
-                             (m_session.state == GDFU_STATE_ADVERTISING) ? GDFU_BEACON_INTERVAL_MS : GDFU_DATA_ACK_TIMEOUT_MS);
+    int rc = gdfu_radio_recv(rx_raw, sizeof(rx_raw), &rx_len, timeout_ms);
 
     // Elapsed-time accounting: every receive window that ends without a
     // frame addressed to this session advances the idle clock, so co-channel

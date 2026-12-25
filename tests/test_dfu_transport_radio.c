@@ -61,6 +61,8 @@ static gdfu_frame_t s_script[32];
 static bool s_script_empty[32]; // a receive window that ends without a frame
 static int s_script_len, s_script_pos;
 static jmp_buf s_exit;
+static uint32_t s_beacon_ms[32];
+static int s_beacon_count;
 
 int gdfu_radio_init(void) { return 0; }
 int gdfu_radio_set_tx_power(uint8_t dbm)
@@ -75,7 +77,12 @@ int gdfu_radio_send_ex(const uint8_t *buf, size_t len, uint32_t timeout_ms, bool
   (void) timeout_ms;
   gdfu_frame_t f;
   assert(gdfu_frame_decode(buf, len, &f));
-  if (f.type == GDFU_PKT_BEACON) return 0;
+  if (f.type == GDFU_PKT_BEACON)
+  {
+    assert(s_beacon_count < 32);
+    s_beacon_ms[s_beacon_count++] = s_ms;
+    return 0;
+  }
   assert(s_sent_count < 32);
   s_sent[s_sent_count].f = f;
   s_sent[s_sent_count++].fast = fast;
@@ -84,6 +91,7 @@ int gdfu_radio_send_ex(const uint8_t *buf, size_t len, uint32_t timeout_ms, bool
 int gdfu_radio_send(const uint8_t *buf, size_t len, uint32_t timeout_ms) { return gdfu_radio_send_ex(buf, len, timeout_ms, false); }
 int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_ms)
 {
+  assert(timeout_ms > 0u && timeout_ms <= GDFU_BEACON_INTERVAL_MS);
   if (s_script_pos >= s_script_len) longjmp(s_exit, 1);
   int const i = s_script_pos++;
   if (s_script_empty[i])
@@ -100,7 +108,7 @@ int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_
 // ---- script helpers ------------------------------------------------------------
 static void reset(void)
 {
-  s_sent_count = s_power_count = s_script_len = s_script_pos = 0;
+  s_beacon_count = s_sent_count = s_power_count = s_script_len = s_script_pos = 0;
   s_writes = 0;
   s_written = 0;
   s_fail_write_at = 0;
@@ -347,8 +355,29 @@ static void test_feeds_running_watchdog(void)
   }
 }
 
+// Issue #68: a received frame must neither trigger a BEACON nor delay the next one.
+static void test_beacon_interval_ignores_received_frames(void)
+{
+  reset();
+  s_ms = UINT32_MAX - 2000u; // the clock wraps inside the first interval
+  uint32_t const t0 = s_ms;
+  for (int n = 0; n < 2; ++n)
+  {
+    for (int i = 0; i < 3; ++i) push(GDFU_PKT_DATA, SID, 0, 0, 0, NULL, 0)->target_id = TARGET + 1u;
+    push_empty();
+  }
+  push_start(0);
+  push(GDFU_PKT_ABORT, SID, 1, 0, 0, NULL, 0);
+  run();
+  // Entry, two full intervals, then at once after the ABORT ends the session.
+  uint32_t const expected[] = { 0, GDFU_BEACON_INTERVAL_MS, 2u * GDFU_BEACON_INTERVAL_MS, 2u * GDFU_BEACON_INTERVAL_MS + 10u };
+  assert(s_beacon_count == 4);
+  for (int i = 0; i < 4; ++i) assert(s_beacon_ms[i] - t0 == expected[i]);
+}
+
 int main(void)
 {
+  test_beacon_interval_ignores_received_frames();
   test_legacy_stop_and_wait();
   test_capability_echo();
   test_fast_burst_one_ack();

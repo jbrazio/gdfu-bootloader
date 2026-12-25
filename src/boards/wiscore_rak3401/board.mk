@@ -11,5 +11,6 @@ CFLAGS += -DGFSK_DFU_COMPANION=1
 endif
 
 # Ships a Companion Bootloader image (wiscore_rak3401_companion-<version>) in CI releases.
-# No DFU button: only the application (MeshCore `start ota`) can start it.
+# No DFU button: it starts on a request from the installed firmware (ZephCore `start ota`)
+# or when no valid firmware is installed.
 GDFU_PROXY_BOARD = 1

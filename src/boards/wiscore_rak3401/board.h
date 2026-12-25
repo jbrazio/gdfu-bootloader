@@ -46,7 +46,7 @@
 #define BUTTON_2              _PINNUM(0, 8)	// change default 0.0 to 0.8, add by Michael. This pin is not connected on 4631. 
 #define BUTTON_PULL           NRF_GPIO_PIN_PULLUP
 // The RAK3401 1W has no user button: never read P0.08 as a DFU request. DFU starts
-// only on an application request (GPREGRET magic), double reset or no valid app.
+// only on a request from the installed firmware (GPREGRET magic), double reset or no valid app.
 #define BOARD_NO_DFU_BUTTON   1
 
 //--------------------------------------------------------------------+
@@ -81,5 +81,7 @@
 #define SX1262_MOSI_PIN       _PINNUM(0, 30)
 #define SX1262_MISO_PIN       _PINNUM(0, 29)
 #define SX1262_POWER_EN_PIN   _PINNUM(0, 21)
+// WB_IO2: 3V3_S rail and the RAK13302 5 V boost that supplies the SKY66122 PA.
+#define SX1262_PA_SUPPLY_EN_PIN _PINNUM(1, 2)
 
 #endif // _WISCORE_RAK3401_BOARD_H

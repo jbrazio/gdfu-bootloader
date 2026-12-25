@@ -270,6 +270,15 @@ int gdfu_radio_rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *r
   return rx_poll(data, capacity, length, rssi, false);
 }
 
+bool gdfu_radio_rx_healthy(void)
+{
+  // RX gain, set by configure(). Not const: the SPI DMA cannot read flash.
+  static uint8_t cmd[3] = { SX1262_READ_REGISTER, 0x08, 0xAC };
+  uint8_t rsp[2];
+  return gdfu_port_cmd_read(cmd, sizeof(cmd), rsp, sizeof(rsp)) == 0 &&
+         (rsp[0] & 0x70) == 0x50 && rsp[1] == 0x96; // chip mode RX
+}
+
 // ---- Blocking wrappers (target) --------------------------------------------
 
 int gdfu_radio_init(void)

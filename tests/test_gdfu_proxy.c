@@ -66,6 +66,13 @@ int gdfu_radio_rx_poll(uint8_t *data, size_t cap, size_t *len, int8_t *rssi)
   s_rx_active = false;
   return GDFU_RADIO_DONE;
 }
+static bool s_radio_dead;
+static int s_health_checks;
+bool gdfu_radio_rx_healthy(void)
+{
+  s_health_checks++;
+  return !s_radio_dead;
+}
 void gdfu_radio_sleep(void) {}
 
 // ---- fake BLE / platform ----------------------------------------------------
@@ -893,6 +900,49 @@ static void test_idle_rx_failures_reinit_radio(void)
   gdfu_proxy_write(GDFU_CHAR_TX_POWER, &power, 1);
 }
 
+// A radio that fails while the receiver runs keeps DIO1 low, so rx_poll never
+// reports it.
+static void test_radio_failure_while_listening_reinits_radio(void)
+{
+  reset_all();
+  gdfu_proxy_poll(++now);
+  assert(s_rx_active);
+  int calls = s_configure_calls, starts = s_rx_start_calls;
+
+  // A healthy radio is only read, once a second, and never while beacons arrive.
+  s_health_checks = 0;
+  tick(10000);
+  assert(s_health_checks == 10);
+  assert(s_configure_calls == calls && s_rx_start_calls == starts);
+  s_health_checks = 0;
+  for (int i = 0; i < 10; ++i)
+  {
+    inject_beacon(0xAABBCCDDu, 1);
+    tick(900);
+  }
+  assert(s_health_checks == 0);
+
+  s_radio_dead = true;
+  s_rx_active = false;
+  tick(100);
+  assert(s_configure_calls == calls + 1);
+  s_radio_dead = false;
+  tick(1);
+  assert(s_rx_active);
+  tick(5000);
+  assert(s_configure_calls == calls + 1);
+
+  // An RF operation owns the radio: no check until the receiver is idle again.
+  select_target(0xAABBCCDDu);
+  cmd(GDFU_PROXY_CMD_START_DFU, NULL, 0);
+  tick(1);
+  assert(s_tx_active);
+  s_health_checks = 0;
+  tick(5000);
+  assert(s_health_checks == 0);
+  reset_all();
+}
+
 int main(void)
 {
   test_reads_match_contract();
@@ -917,6 +967,7 @@ int main(void)
   test_status_reports_flashing_and_rf_busy();
   test_reboot_to_app_only_when_idle();
   test_idle_rx_failures_reinit_radio();
+  test_radio_failure_while_listening_reinits_radio();
   puts("gdfu_proxy ok");
   return 0;
 }

@@ -44,6 +44,8 @@ static char_def_t s_chars[] = {
   { GDFU_CHAR_COMMAND, 0, 1, 0, 0, 1 + GDFU_MAX_PAYLOAD, 0, 0, false },
   { GDFU_CHAR_DATA_STREAM, 0, 1, 1, 0, GDFU_MAX_PAYLOAD, 0, 0, false },
   { GDFU_CHAR_STATUS, 1, 0, 0, 1, GDFU_PROXY_STATUS_LEN, 0, 0, false },
+  // Last, so the handles of the others stay the same for clients that cached them.
+  { GDFU_CHAR_TARGET_AUTH, 1, 0, 0, 0, GDFU_TARGET_AUTH_SIZE, 0, 0, false },
 };
 #define CHAR_COUNT (sizeof(s_chars) / sizeof(s_chars[0]))
 
@@ -329,9 +331,14 @@ void ble_evt_dispatch(ble_evt_t *evt)
         if (c != NULL && c->read)
         {
           reply.params.read.gatt_status = BLE_GATT_STATUS_SUCCESS;
-          reply.params.read.update = 1;
-          reply.params.read.len = (uint16_t) gdfu_proxy_read(c->id, s_value_buf, sizeof(s_value_buf));
-          reply.params.read.p_data = s_value_buf;
+          // The SoftDevice asks again for each further part of a long read. Those
+          // come from the value stored at the first one, so they cannot mix two challenges.
+          if (request->request.read.offset == 0)
+          {
+            reply.params.read.update = 1;
+            reply.params.read.len = (uint16_t) gdfu_proxy_read(c->id, s_value_buf, sizeof(s_value_buf));
+            reply.params.read.p_data = s_value_buf;
+          }
         }
         APP_ERROR_CHECK(sd_ble_gatts_rw_authorize_reply(s_conn_handle, &reply));
         break;

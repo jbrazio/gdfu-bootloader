@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Added
 
+- Authenticated and encrypted radio updates. A repeater that holds a 16-byte device key accepts an update only from an app with the same key, and refuses every other `START` with NACK 16 before it erases anything. The proxy only relays, so it never sees the key or the firmware. A repeater without a key works as before, with every released app and proxy. The Companion Bootloader passes the repeater's challenge to the app, which needs it for these updates, and marks protected repeaters in the target list. MeshCore and ZephCore cannot set the key yet. See [authenticated transfer](docs/PROTOCOL_AUTH.md).
 - The USB product name now includes the bootloader version, for example `HT-n5262 gdfu-2026.12.4`. You can read the version with `lsusb` or in the browser's port list, also when the board shows no UF2 drive. On Linux, the bootloader's `/dev/serial/by-id/` path now changes with each version, so scripts should match the serial number instead.
 - Seeed Wio Tracker L1 (`wio_tracker_l1`) now also builds the repeater bootloader for the 433, 868 and 915 MHz bands, image `wio_tracker_l1_repeater-<version>_<band>`. Build-tested only, not yet run on hardware.
 - Fast link for GFSK updates. The repeater announces it in its beacon, and a proxy that supports it turns it on for the session. Both radios then keep their TCXO running, so a reply goes out 3 ms after a frame instead of about 8 ms, and the proxy sends data in bursts of 4 frames with one ACK. A 424 KB application streams in about 61 s instead of 100 s. The Companion Bootloader and the ESP32 proxy with an SX1262 support it. With an older proxy or bootloader on either end, the update uses the old link.
@@ -19,6 +20,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Fixed
 
+- A repeater no longer ends an update before the 30 s session timeout when it hears other radio traffic. Before, 15 frames in a row from other devices or reception errors ended the session, for example during a pause in the transfer, and the update had to start again after the firmware was already erased.
 - Firmware can read the bootloader version again on the Pro Micro, SenseCAP Solar, RAK and XIAO boards. In 2026.12.4-rc4, `get bootloader.ver` returned `unknown` on these boards, and `start ota` treated GDFU as a stock BLE bootloader.
 - A repeater waiting for an update now sends its beacon only every 5 s. Before, it also sent one after every radio frame it heard, which could block the replies of another repeater being updated nearby.
 - The Companion Bootloader now passes on the "force" choice when you confirm an update to a bootloader for another board or band, or one without radio DFU. Before, the target erased its firmware, received the whole image and then rejected it with NACK 15.

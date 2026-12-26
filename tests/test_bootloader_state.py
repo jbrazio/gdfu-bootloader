@@ -85,12 +85,12 @@ class BootloaderStateTests(unittest.TestCase):
         """Catches the target answering mid-burst, losing the confirmed offset on a dropped frame, or hiding a flash error behind a session NACK."""
         root = Path(__file__).parents[1]
         radio = root / "src" / "radio"
-        sources = [root / "tests" / "test_dfu_transport_radio.c", radio / "dfu_transport_radio.c", radio / "gdfu_state.c",
+        sources = [root / "tests" / "test_dfu_transport_radio.c", radio / "dfu_transport_radio.c", radio / "gdfu_auth.c", radio / "gdfu_state.c",
                    radio / "gdfu_frame.c", radio / "gdfu_radio_profile.c"]
         with tempfile.TemporaryDirectory() as output:
             binary = Path(output) / "transport-test"
             subprocess.run(
-                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DGDFU_BOARD_ID=1", "-I", str(radio),
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-DGDFU_BOARD_ID=1", "-I", str(radio), "-I", str(root / "tests"),
                  "-I", str(root / "tests" / "target_stubs"), *map(str, sources), "-o", str(binary)],
                 check=True,
             )
@@ -135,6 +135,18 @@ class BootloaderStateTests(unittest.TestCase):
             binary = Path(output) / "gdfu-frame-test"
             subprocess.run(
                 ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(include), "-I", str(root / "tests"), str(source), str(frame_c), "-o", str(binary)],
+                check=True,
+            )
+            subprocess.run([str(binary)], check=True)
+
+    def test_auth_cryptography_matches_shared_vectors(self) -> None:
+        """Catches CMAC, CTR or key derivation diverging from RFC 4493 and the app's vectors."""
+        root = Path(__file__).parents[1]
+        with tempfile.TemporaryDirectory() as output:
+            binary = Path(output) / "gdfu-auth-test"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-I", str(root / "src" / "radio"),
+                 "-I", str(root / "tests"), str(root / "tests" / "test_gdfu_auth.c"), str(root / "src" / "radio" / "gdfu_auth.c"), "-o", str(binary)],
                 check=True,
             )
             subprocess.run([str(binary)], check=True)

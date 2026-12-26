@@ -138,6 +138,7 @@ For USB, put the board in serial DFU mode (double-press reset, or let the firmwa
 ## Technical reference
 
 - [GDFU RF protocol](docs/PROTOCOL_DFU_GFSK.md).
+- [GDFU authenticated transfer](docs/PROTOCOL_AUTH.md).
 - [Architecture](docs/ARCHITECTURE.md).
 - [Bootloader specification](docs/BOOTLOADER_SPECS.md).
 
@@ -215,6 +216,7 @@ Run host-side protocol and session tests without target hardware:
 
 ```bash
 cc -Isrc/radio -Itests tests/test_gdfu_frame.c src/radio/gdfu_frame.c -o /tmp/gdfu-frame-test && /tmp/gdfu-frame-test
+cc -Isrc/radio -Itests tests/test_gdfu_auth.c src/radio/gdfu_auth.c -o /tmp/gdfu-auth-test && /tmp/gdfu-auth-test
 cc -Isrc/radio tests/test_gdfu_state.c src/radio/gdfu_state.c src/radio/gdfu_radio_profile.c -o /tmp/gdfu-state-test && /tmp/gdfu-state-test
 python3 -m unittest discover -s tests -p 'test_*.py'
 ```

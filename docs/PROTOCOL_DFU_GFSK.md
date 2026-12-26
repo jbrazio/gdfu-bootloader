@@ -6,7 +6,9 @@ Canonical contract for the GFSK radio link between the ESP32 proxy and the nRF52
 
 GDFU transfers **application images only**. The sender supplies application metadata in `START` and the init packet with the final image CRC16; the target rejects non-application modes, invalid metadata, unsafe flash ranges, and a wrong CRC before activation.
 
-The link is unauthenticated: any device in range can observe beacons and send frames. The frame CRC32, the final image CRC16, and the target and random session IDs provide integrity and session isolation. They are **not sender authentication** and do not prove firmware origin. There is no encryption and no rollback protection.
+This document describes a target without a device key. A target with a key accepts only authenticated, encrypted updates, and [GDFU authenticated transfer](PROTOCOL_AUTH.md) lists what changes for it.
+
+Without a key the link is unauthenticated: any device in range can observe beacons and send frames. The frame CRC32, the final image CRC16, and the target and random session IDs provide integrity and session isolation. They are **not sender authentication** and do not prove firmware origin. There is no encryption and no rollback protection.
 
 ## Profiles
 
@@ -74,7 +76,7 @@ ID rules:
 
 | Value | Type | Payload / behavior |
 |---:|---|---|
-| 1 | `BEACON` | `[board ID][capabilities]`. The board ID is listed under Board IDs. Capability bit 0 is `GDFU_CAP_FAST_LINK` (see Fast link). Older bootloaders send only the board ID, or an empty payload, which receivers read as board 0, unknown. Receivers ignore extra bytes. Sent every 5 s while the target is advertising. Carries the target ID and the compiled profile in the header. |
+| 1 | `BEACON` | `[board ID][capabilities]`. The board ID is listed under Board IDs. Capability bit 0 (`0x01`) is `GDFU_CAP_FAST_LINK` (see Fast link). Bit 1 (`0x02`) is `GDFU_CAP_AUTH`: the target has a device key, and the payload is 22 bytes, `[board ID][capabilities][challenge:16][fingerprint:4]` ([authenticated transfer](PROTOCOL_AUTH.md#beacon)). Older bootloaders send only the board ID, or an empty payload, which receivers read as board 0, unknown. Receivers ignore extra bytes. Sent every 5 s while the target is advertising. Carries the target ID and the compiled profile in the header. |
 | 2 | `START` | 16-byte packed Nordic `dfu_start_packet_t` (little-endian struct; see Application metadata). Target validates target ID, profile, mode, and sizes, then erases before acknowledging. |
 | 3 | `READY` | Reserved value. No current sender: `START` acceptance is the `ACK`. |
 | 4 | `DATA` | Image byte range at exact `offset`. Offset zero carries the init packet. The receiver writes only fresh in-order data. |
@@ -109,7 +111,7 @@ The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/bo
 ## Sessions, sequence, and offset rules
 
 - `START` is accepted only while the target is advertising, only for the current target ID and the compiled profile, and only with a nonzero session ID. A wrong profile answers `NACK` 2; a `START` while another session is still open answers `NACK` 14 (a retried `START` for the already-open session is re-ACKed instead). Frames of any type for another target ID are dropped silently. A `START` received while advertising first resets the single-bank DFU core, so a stale half-written session cannot corrupt the fresh one.
-- Every frame after `START` must carry the active session ID; mismatch answers `NACK` 4. Any frame carrying the active session ID resets the target's idle clock.
+- Every frame after `START` must carry the active session ID; mismatch answers `NACK` 4. Any frame carrying the active session ID restarts the target's idle clock.
 - `DATA` is accepted only at `offset == confirmed_offset`. A duplicate of the most recent `DATA` (same sequence and offset) is re-ACKed without a flash write or progress advance. Other unexpected offsets or sequences answer `NACK` 6 and never alter flash state. On a fast link the target answers an unexpected offset with an `ACK` carrying its confirmed offset instead, so the proxy resends from there.
 - The first `DATA` at offset zero carries the Nordic init packet. Later `DATA` carries application bytes and must have a payload length that is a multiple of 4; senders pad the final chunk with `0xFF`.
 - `FINISH`: the target verifies the final image CRC16 and the metadata. Success answers `ACK`, activates the image, and reboots into the application. Failure answers `NACK` 9 and recovers.
@@ -120,13 +122,13 @@ The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/bo
 | Stage | Value |
 |---|---|
 | Beacon interval | 5 s, advertising only |
-| `DATA` ACK deadline | Proxy: 100 ms per stage (`GDFU_DATA_RETRY_TIMEOUT_MS`, transmit window and ACK window), up to `GDFU_DATA_MAX_TX = 40` transmissions without progress, about 5 s. See the airtime figures below. Target: 2 s receive window per idle tick (`GDFU_DATA_ACK_TIMEOUT_MS`). |
+| `DATA` ACK deadline | Proxy: 100 ms per stage (`GDFU_DATA_RETRY_TIMEOUT_MS`, transmit window and ACK window), up to `GDFU_DATA_MAX_TX = 40` transmissions without progress, about 5 s. See the airtime figures below. Target: 2 s receive window (`GDFU_DATA_ACK_TIMEOUT_MS`). |
 | Reply turnaround | Old timing: the replying radio restarts its TCXO (5 ms) before it transmits, so a reply starts about 8 ms after the frame it answers. Fast link: 3 ms (`GDFU_FAST_TURNAROUND_US`). |
 | `SET_TX_POWER` ACK deadline | 10 s per attempt, up to `GDFU_MAX_RETRIES = 5` total transmissions. The target re-applies the same power and re-ACKs a duplicate. |
 | `FINISH` ACK deadline | 2 s per attempt (`GDFU_FINISH_ACK_TIMEOUT_MS`), up to `GDFU_MAX_RETRIES = 5` total transmissions. The target re-ACKs a duplicate `FINISH` for 12 s after the first (`GDFU_FINISH_ACK_WINDOW_MS`). |
 | `ABORT` ACK deadline | BLE-initiated and chain-failure `ABORT`: 800 ms per attempt (`GDFU_ABORT_ACK_TIMEOUT_MS`), up to `GDFU_MAX_RETRIES = 5` total transmissions, so about 4 s, inside the app's 5 s wait for IDLE. Disconnect-recovery `ABORT`: 10 s per attempt, up to `GDFU_MAX_RETRIES`. `ABORT` uses a sequence no earlier frame of the session used, so a late reply to a cancelled frame cannot complete it. A session `NACK` to a retry also ends it. |
 | `START` ACK deadline | 15 s; proxy code starts at attempt 1 and re-arms only while `attempt < GDFU_MAX_RETRIES`, so `GDFU_MAX_RETRIES = 5` permits five total transmissions, 200 ms apart after failed attempts. The target ACKs only after flash erase; this cannot accommodate the estimated 16.7 s erase for a maximum `0xC4000` image. |
-| Active-session timeout | 30-second active-session timeout without valid peer traffic, enforced on both proxy and target |
+| Active-session timeout | 30-second active-session timeout without valid peer traffic, enforced on both proxy and target. The target measures the time since the last frame that carried the active session ID; other traffic on the channel does not change it. It checks this between receive windows, so it can end the session up to 2 s late. |
 | Retry budget | `GDFU_MAX_RETRIES = 5` is the proxy's maximum-attempt limit for control frames: `START` gets five total transmissions, including the initial transmission (four retransmissions). `DATA` uses `GDFU_DATA_MAX_TX = 40` total transmissions per frame. |
 
 Airtime at 80 kbps, 8 bits per byte: a full `DATA` frame is 226 bytes (30-byte header, 192-byte payload, 4-byte CRC) plus 9 bytes of PHY framing (4-byte preamble, 2-byte sync word, 1 length byte, 2-byte CRC), so 235 bytes or 23.5 ms. An `ACK` without payload is 34 + 9 = 43 bytes, 4.3 ms. One full `DATA` plus `ACK` exchange takes about 36 ms on the old link and 31 ms on the fast link, and a 4-frame fast-link burst with its single `ACK` about 105 ms. These totals add the calculated airtime of the first frame to times measured on 2026-12-23 from the end of that frame to the received `ACK` (12.4, 7.7 and 81.4 ms; medians of 20, Heltec V3 sending to a Heltec T114 repeater, 433 MHz profile). The 100 ms per-stage deadline is well above one exchange and must stay so.
@@ -207,6 +209,7 @@ Error codes travel in the `NACK` offset field on RF and in `STATUS.last_error` o
 | 13 | radio/BLE transport failure | target: `SET_TX_POWER` radio failure; proxy: RF op failure |
 | 14 | target busy (session still open) | target: `START` while another session is open; clears after the 30 s session timeout |
 | 15 | bootloader image is not a GFSK build for this board and band | target: `FINISH` of a bootloader without this build's marker and without the force bit |
+| 16 | authentication required or failed | target with a device key: `START` that is not sealed with its key and current challenge, or any `ABORT` ([authenticated transfer](PROTOCOL_AUTH.md)). The refused frame erases nothing |
 
 ## Test vectors
 
@@ -229,5 +232,7 @@ All four valid vectors are v1 `DATA` packets with target `0x01020304`, session `
 | `data-length-overrun` | length `0x0003` with a 2-byte payload | rejected: `length` |
 
 The Python codec (`tests/test_protocol.py`), the bootloader C codec (`tests/test_gdfu_frame.c`, through the generated `tests/gdfu_test_vectors.h`), the proxy C codec and the app codec all check against these frames. Tests load wire bytes from the file and do not hard-code them.
+
+The `auth` section of the same file holds the vectors of the [authenticated transfer](PROTOCOL_AUTH.md#test-vectors): key, session keys, fingerprint, and the sealed payloads and frames. `tests/protocol.py` and `src/radio/gdfu_auth.c` both check against it.
 
 When `tests/test-vectors.json` changes, open an issue in [gdfu-proxy](https://github.com/jbrazio/gdfu-proxy/issues) and in [gdfu](https://github.com/jbrazio/gdfu/issues) that links the change, so both repositories can update their copies.

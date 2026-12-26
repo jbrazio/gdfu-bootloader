@@ -419,7 +419,7 @@ static uint32_t ble_stack_init(void) {
   ble_cfg_t blecfg;
 #if defined(GFSK_DFU_COMPANION) && (GFSK_DFU_COMPANION == 1)
   varclr(&blecfg);
-  blecfg.common_cfg.vs_uuid_cfg.vs_uuid_count = 9;
+  blecfg.common_cfg.vs_uuid_cfg.vs_uuid_count = 10;
   APP_ERROR_CHECK(sd_ble_cfg_set(BLE_COMMON_CFG_VS_UUID, &blecfg, ram_start));
 #endif
 

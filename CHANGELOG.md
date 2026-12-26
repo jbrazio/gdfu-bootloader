@@ -19,6 +19,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Fixed
 
+- A repeater no longer ends an update before the 30 s session timeout when it hears other radio traffic. Before, 15 frames in a row from other devices or reception errors ended the session, for example during a pause in the transfer, and the update had to start again after the firmware was already erased.
 - Firmware can read the bootloader version again on the Pro Micro, SenseCAP Solar, RAK and XIAO boards. In 2026.12.4-rc4, `get bootloader.ver` returned `unknown` on these boards, and `start ota` treated GDFU as a stock BLE bootloader.
 - A repeater waiting for an update now sends its beacon only every 5 s. Before, it also sent one after every radio frame it heard, which could block the replies of another repeater being updated nearby.
 - The Companion Bootloader now passes on the "force" choice when you confirm an update to a bootloader for another board or band, or one without radio DFU. Before, the target erased its firmware, received the whole image and then rejected it with NACK 15.

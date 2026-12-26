@@ -59,6 +59,7 @@ static uint8_t s_power_log[16];
 static int s_power_count;
 static gdfu_frame_t s_script[32];
 static bool s_script_empty[32]; // a receive window that ends without a frame
+static uint32_t s_script_ms[32]; // time until the frame arrives; 0 = 5 ms
 static int s_script_len, s_script_pos;
 static jmp_buf s_exit;
 static uint32_t s_beacon_ms[32];
@@ -100,7 +101,7 @@ int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_
     *out_len = 0;
     return -1;
   }
-  s_ms += 5;
+  s_ms += s_script_ms[i] ? s_script_ms[i] : 5u;
   assert(gdfu_frame_encode(&s_script[i], buf, cap, out_len));
   return 0;
 }
@@ -113,6 +114,7 @@ static void reset(void)
   s_written = 0;
   s_fail_write_at = 0;
   memset(s_script_empty, 0, sizeof(s_script_empty));
+  memset(s_script_ms, 0, sizeof(s_script_ms));
 }
 
 static gdfu_frame_t *push(gdfu_packet_type_t type, uint64_t sid, uint32_t seq, uint32_t offset, uint8_t flags,
@@ -336,6 +338,50 @@ static void test_abort_and_fresh_session_reset_fast_state(void)
   assert(s_sent_count == 3);
 }
 
+// Issue #77: the idle timeout is time without a frame of this session, not a
+// count of receive windows.
+static void push_foreign(void) { push(GDFU_PKT_DATA, SID, 0, 0, 0, NULL, 0)->target_id = TARGET + 1u; }
+static void test_foreign_traffic_does_not_end_a_session_early(void)
+{
+  reset();
+  s_ms = UINT32_MAX - 1000u; // the clock wraps during the session
+  bring_up(-1);
+  for (int i = 0; i < 20; ++i) push_foreign(); // 5 ms each
+  push_data(2, 0, 14, false);
+  run();
+  expect_ack(2, 2, 14, false);
+  assert(s_sent_count == 3);
+}
+
+static void test_session_ends_after_the_timeout_with_foreign_traffic(void)
+{
+  int const windows = (int) (GDFU_SESSION_TIMEOUT_MS / GDFU_DATA_ACK_TIMEOUT_MS);
+  // One foreign frame between the empty windows does not keep the session open.
+  reset();
+  bring_up(-1);
+  for (int i = 0; i < windows; ++i)
+  {
+    if (i == 5) push_foreign();
+    push_empty();
+  }
+  push_data(2, 0, 14, false);
+  run();
+  expect_nack(2, 2, GDFU_NACK_SESSION);
+  assert(s_sent_count == 3 && s_beacon_count == 2); // entry, then after the timeout
+
+  // A frame of this session that arrives in the window where the timeout
+  // passes is processed, not discarded.
+  reset();
+  bring_up(-1);
+  for (int i = 0; i < windows - 1; ++i) push_empty();
+  for (int i = 0; i < (int) GDFU_DATA_ACK_TIMEOUT_MS / 500 - 1; ++i) { push_foreign(); s_script_ms[s_script_len - 1] = 500; }
+  push_data(2, 0, 14, false);
+  s_script_ms[s_script_len - 1] = 1000; // 1500 + 1000 ms: past 30 s
+  run();
+  expect_ack(2, 2, 14, false);
+  assert(s_sent_count == 3);
+}
+
 // An application watchdog keeps running in the bootloader: every pass of the
 // loop must feed all channels, while advertising and during a session.
 static void test_feeds_running_watchdog(void)
@@ -384,6 +430,8 @@ int main(void)
   test_fast_lost_frame_recovers_from_confirmed_offset();
   test_fast_mid_burst_flash_failure_keeps_its_error();
   test_abort_and_fresh_session_reset_fast_state();
+  test_foreign_traffic_does_not_end_a_session_early();
+  test_session_ends_after_the_timeout_with_foreign_traffic();
   test_feeds_running_watchdog();
   puts("dfu_transport_radio ok");
   return 0;

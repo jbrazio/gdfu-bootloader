@@ -1,6 +1,6 @@
 # GDFU authenticated transfer
 
-**Status: implemented in gdfu-bootloader, in the repeater build and the Companion Bootloader. Host tests cover it. It has not run on hardware yet.** This is the contract for gdfu-bootloader, gdfu-proxy and gdfu. Do not change wire values without a change to [gdfu-bootloader#78](https://github.com/jbrazio/gdfu-bootloader/issues/78) first. It extends the [GDFU v1 RF protocol](PROTOCOL_DFU_GFSK.md) and the proxy's [BLE protocol](https://github.com/jbrazio/gdfu-proxy/blob/master/docs/PROTOCOL_BLE.md). Where this document is silent, those apply.
+**Status: implemented in gdfu-bootloader, in the repeater build and the Companion Bootloader. Host tests cover it. The update path ran on a Heltec T114 target through the ESP32 proxy, and through the Companion Bootloader to a scripted target. `set gdfu.key` does not exist in any firmware yet.** This is the contract for gdfu-bootloader, gdfu-proxy and gdfu. Do not change wire values without a change to [gdfu-bootloader#78](https://github.com/jbrazio/gdfu-bootloader/issues/78) first. It extends the [GDFU v1 RF protocol](PROTOCOL_DFU_GFSK.md) and the proxy's [BLE protocol](https://github.com/jbrazio/gdfu-proxy/blob/master/docs/PROTOCOL_BLE.md). Where this document is silent, those apply.
 
 A target that holds a device key accepts updates only from an app that holds the same key. The app encrypts and tags the firmware, the target checks and decrypts it, and the proxy in between only relays. The owner sets the key over the mesh, so nobody has to touch the node. A target without a key behaves exactly as it does today.
 
@@ -288,11 +288,12 @@ Update the proxy before setting a key on the first node.
 |---|---|---|
 | Frames | 184 instead of 192 image bytes each, 4.3 % more frames | calculated |
 | 424 KB application, fast link | about 61 s to 64 s | calculated, if BLE keeps up |
+| 417,916-byte application, fast link, through the ESP32 proxy | 99.2 s, against 95.5 s without a key | measured from start to success in the app, one run each |
 | AES work on the target | 24 blocks per full `DATA` frame | counted |
 | Code on the target | 1,440 to 1,456 bytes | measured on every repeater image, Arm GCC 12.3, cryptography and protocol changes together |
-| Code in the Companion Bootloader | 252 to 268 bytes | measured, Arm GCC 12.3 |
+| Code in the Companion Bootloader | 220 to 236 bytes | measured, Arm GCC 12.3 |
 | Free flash, repeater | 6,112 to 8,724 bytes | all repeater boards, Arm GCC 12.3, profile 1; smallest is `heltec_t114` |
-| Free flash, Companion | 4,796 to 5,832 bytes | `heltec_t114` and `wio_tracker_l1`, Arm GCC 12.3; smallest is `heltec_t114` |
+| Free flash, Companion | 4,828 to 5,864 bytes | `heltec_t114` and `wio_tracker_l1`, Arm GCC 12.3; smallest is `heltec_t114` |
 
 ## Test vectors
 

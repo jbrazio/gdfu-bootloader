@@ -49,6 +49,12 @@ On every accepted `START`, before its ACK, the bootloader erases every 4 KiB pag
 - SoftDevice/bootloader packages carry `device_revision` 52840, the Adafruit unlock value the DFU core requires for those modes.
 - `FINISH` verifies the final Nordic CRC16 over the received image and the metadata (plus the bootloader marker when a bootloader is included), then activates the image in bootloader settings and reboots.
 
+## Device key
+
+A repeater build reads the key slots in UICR (`0x10001080`) once when it enters radio DFU and never writes them. The firmware writes them, or SWD on a bench node. With a key, the target accepts only updates sealed with it. The rules are in [authenticated transfer](PROTOCOL_AUTH.md), and `src/radio/gdfu_auth.c` holds the slot selection and cryptography. If a slot is damaged and none is valid, the target refuses every radio update until a new key is set or the slots are cleared. Without a key, nothing changes on the air. AES and random numbers come from the ECB and RNG peripherals, which are free because the repeater build never enables the SoftDevice. The Companion Bootloader has no key code. USB DFU ignores the key.
+
+Repeater images carry the text `GDFU-AUTH1`. A target with a key refuses a bootloader without it (`NACK` 15) unless the sealed `START` allows it.
+
 ## Flash layout (nRF52840)
 
 Application start is `CODE_REGION_1_START`, i.e. the installed SoftDevice end read at runtime; addresses below are for s140 6.1.1.

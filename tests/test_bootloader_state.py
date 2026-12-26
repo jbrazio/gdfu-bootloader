@@ -90,7 +90,7 @@ class BootloaderStateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output:
             binary = Path(output) / "transport-test"
             subprocess.run(
-                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DGDFU_BOARD_ID=1", "-I", str(radio),
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-DGDFU_BOARD_ID=1", "-I", str(radio), "-I", str(root / "tests"),
                  "-I", str(root / "tests" / "target_stubs"), *map(str, sources), "-o", str(binary)],
                 check=True,
             )

@@ -34,7 +34,19 @@ static bool m_fast = false;
 static gdfu_nack_code_t m_burst_fail = 0;
 static dfu_start_packet_t m_start_packet;
 static uint32_t m_last_beacon_ms;
-static gdfu_auth_slot_t m_auth; // device key, read once on entry
+
+// Authenticated transfer (docs/PROTOCOL_AUTH.md). Everything below is used only
+// when the target holds a key; without one the transport works as it always did.
+#define SEALED_START_LEN 36u
+#define START_FLAG_FORCE_BL 0x01u // activate a bootloader without the required markers
+static gdfu_auth_slot_t m_auth;    // device key, read once on entry
+static gdfu_auth_keys_t m_keys;    // keys of the open session, zero otherwise
+static uint8_t m_challenge[GDFU_AUTH_CHALLENGE_LEN];
+static uint32_t m_challenge_ms;
+static bool m_force_bl;            // START_FLAG_FORCE_BL of the open session
+static uint32_t m_image_received;  // plain image bytes written in this session
+
+static bool has_key(void) { return m_auth.state != GDFU_AUTH_NO_KEY; }
 
 static void dfu_cb_handler(uint32_t packet, uint32_t result, uint8_t *p_data)
 {
@@ -64,27 +76,37 @@ static uint32_t get_target_id(void)
 static const char m_bl_marker[] =
     "GDFU-RF:b" GDFU_STR(GDFU_BOARD_ID) ":p" GDFU_STR(GDFU_PROFILE);
 
+// This build enforces device keys. The firmware looks for it too.
+static const char m_auth_marker[] = "GDFU-AUTH1";
+
+static bool bootloader_image_contains(const char *marker, size_t len)
+{
+  // Single bank: the bootloader follows the SoftDevice in bank 0.
+  uint8_t const *bl = (uint8_t const *)(DFU_BANK_0_REGION_START + m_start_packet.sd_image_size);
+  for (uint32_t i = 0; i + len <= m_start_packet.bl_image_size; i++)
+  {
+    if (memcmp(bl + i, marker, len) == 0)
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
 // A received bootloader must be a GFSK build for this board and RF profile,
-// or the target could never be reached over radio again.
-// ponytail: plain marker match, not a signature; add signing if the RF link
-// ever needs to resist a hostile sender.
+// or the target could never be reached over radio again. If this target has a
+// key, the new bootloader must enforce it too.
+// ponytail: plain marker match, not a signature; the key authenticates the
+// sender, and without one any sender can put the text in an image.
 static bool bootloader_image_compatible(void)
 {
   if (m_start_packet.bl_image_size == 0u)
   {
     return true;
   }
-  // Single bank: the bootloader follows the SoftDevice in bank 0.
-  uint8_t const *bl = (uint8_t const *)(DFU_BANK_0_REGION_START + m_start_packet.sd_image_size);
-  size_t const len = sizeof(m_bl_marker); // NUL included: "p1" must not match "p12"
-  for (uint32_t i = 0; i + len <= m_start_packet.bl_image_size; i++)
-  {
-    if (memcmp(bl + i, m_bl_marker, len) == 0)
-    {
-      return true;
-    }
-  }
-  return false;
+  // sizeof includes the NUL: "p1" must not match "p12".
+  return bootloader_image_contains(m_bl_marker, sizeof(m_bl_marker)) &&
+         (!has_key() || bootloader_image_contains(m_auth_marker, sizeof(m_auth_marker)));
 }
 
 static uint32_t process_start_payload(const uint8_t *payload, uint16_t length)
@@ -237,6 +259,53 @@ static void finish_ack_window(const gdfu_frame_t *finish, uint32_t confirmed_off
   }
 }
 
+static void new_challenge(void)
+{
+  if (has_key())
+  {
+    gdfu_port_random(m_challenge, sizeof(m_challenge));
+    m_challenge_ms = board_millis();
+  }
+}
+
+// Only while advertising: the challenge never changes while a session is open.
+static void expire_challenge(void)
+{
+  if ((board_millis() - m_challenge_ms) >= GDFU_CHALLENGE_LIFETIME_MS)
+  {
+    new_challenge();
+  }
+}
+
+// START on an advertising target with a key. Changes nothing but m_keys and
+// m_force_bl. The tag does not cover the header, so a wrong profile or session
+// ID is refused here, before it can have any effect.
+static bool start_authentic(const gdfu_frame_t *frame)
+{
+  uint8_t const *const p = frame->payload;
+  expire_challenge();
+  if (m_auth.state != GDFU_AUTH_ACTIVE || frame->length != SEALED_START_LEN ||
+      frame->profile != GDFU_PROFILE || frame->session_id == 0u ||
+      (p[16] & (uint8_t)~START_FLAG_FORCE_BL) != 0u || (p[17] | p[18] | p[19]) != 0u)
+  {
+    return false;
+  }
+  gdfu_auth_derive(m_auth.key, m_challenge, &p[20], m_session.target_id, &m_keys);
+  if (!gdfu_auth_check(&m_keys, GDFU_PKT_START, 0u, p, SEALED_START_LEN))
+  {
+    gdfu_auth_wipe(&m_keys);
+    return false;
+  }
+  m_force_bl = (p[16] & START_FLAG_FORCE_BL) != 0u;
+  return true;
+}
+
+static bool image_complete(void)
+{
+  // >=: the sender pads the last chunk to a multiple of 4.
+  return m_image_received >= m_start_packet.sd_image_size + m_start_packet.bl_image_size + m_start_packet.app_image_size;
+}
+
 static void recover_session(void)
 {
   /* Session overrides are volatile: every recovery returns to compiled power. */
@@ -248,6 +317,8 @@ static void recover_session(void)
   }
   m_fast = false;
   m_burst_fail = 0;
+  gdfu_auth_wipe(&m_keys);
+  new_challenge();
   gdfu_session_recover(&m_session);
   gdfu_session_advertise(&m_session);
   m_last_beacon_ms = board_millis() - GDFU_BEACON_INTERVAL_MS; // beacon at once
@@ -265,6 +336,13 @@ static void send_beacon(uint32_t target_id)
   tx.length = 2u;
   tx.payload[0] = GDFU_BOARD_ID;
   tx.payload[1] = GDFU_CAP_FAST_LINK;
+  if (has_key())
+  {
+    tx.length = 22u;
+    tx.payload[1] |= GDFU_CAP_AUTH;
+    memcpy(&tx.payload[2], m_challenge, sizeof(m_challenge));
+    memcpy(&tx.payload[18], m_auth.fingerprint, sizeof(m_auth.fingerprint)); // zero when locked
+  }
 
   uint8_t raw[GDFU_MAX_FRAME_SIZE];
   size_t len = 0;
@@ -287,6 +365,7 @@ uint32_t dfu_transport_radio_update_start(void)
   dfu_register_callback(dfu_cb_handler);
   m_done = false;
   gdfu_auth_select((const uint32_t *)NRF_UICR->CUSTOMER, &m_auth);
+  new_challenge();
 
   uint8_t rx_raw[GDFU_MAX_FRAME_SIZE];
   uint32_t last_session_ms = 0; // last frame of the open session; set on START
@@ -334,6 +413,10 @@ uint32_t dfu_transport_radio_update_start(void)
     uint32_t timeout_ms = GDFU_DATA_ACK_TIMEOUT_MS;
     if (advertising)
     {
+      if (has_key())
+      {
+        expire_challenge();
+      }
       // Beacon on the interval only, never in answer to a received frame: it
       // would collide with the reply of the target that frame was for.
       // One clock read, so the time left stays in 1..GDFU_BEACON_INTERVAL_MS.
@@ -370,6 +453,11 @@ uint32_t dfu_transport_radio_update_start(void)
 
     if (frame.type == GDFU_PKT_START)
     {
+      if (has_key() && advertising && !start_authentic(&frame))
+      {
+        send_nack(&frame, GDFU_NACK_AUTH);
+        continue;
+      }
       upload_attempted = true;
       // Retried START for the session we already opened (our ACK was lost):
       // re-ACK instead of reporting BUSY and killing a transfer that started.
@@ -377,7 +465,10 @@ uint32_t dfu_transport_radio_update_start(void)
           frame.session_id == m_session.session_id)
       {
         send_ack(&frame, m_session.confirmed_offset);
-        last_session_ms = board_millis();
+        if (!has_key())
+        {
+          last_session_ms = board_millis();
+        }
         continue;
       }
       // A proxy reset loses its session but leaves this single-bank DFU core
@@ -404,13 +495,15 @@ uint32_t dfu_transport_radio_update_start(void)
         send_nack(&frame, accept_res == GDFU_ERR_STATE ? GDFU_NACK_BUSY : GDFU_NACK_PROFILE);
         continue;
       }
-      if (process_start_payload(frame.payload, frame.length) != NRF_SUCCESS)
+      uint16_t const start_len = has_key() ? (uint16_t)sizeof(dfu_start_packet_t) : frame.length;
+      if (process_start_payload(frame.payload, start_len) != NRF_SUCCESS)
       {
         send_nack(&frame, GDFU_NACK_IMAGE_META);
         recover_session();
         continue;
       }
       m_fast = false;
+      m_image_received = 0u;
       send_ack(&frame, 0u);
       last_session_ms = board_millis();
       continue;
@@ -423,14 +516,25 @@ uint32_t dfu_transport_radio_update_start(void)
     }
 
     // Valid session traffic: any frame carrying our session ID restarts the
-    // idle clock (whether or not the command itself validates).
-    last_session_ms = board_millis();
+    // idle clock (whether or not the command itself validates). With a key
+    // only DATA that advances the offset does, further down: anyone can send
+    // the other frames.
+    if (!has_key())
+    {
+      last_session_ms = board_millis();
+    }
 
     if (frame.type == GDFU_PKT_SET_TX_POWER)
     {
       if (!gdfu_session_active(&m_session, frame.session_id))
       {
         send_nack(&frame, GDFU_NACK_SESSION);
+        continue;
+      }
+      // Not authenticated, so with a key it counts only until DATA starts.
+      if (has_key() && m_session.confirmed_offset != 0u)
+      {
+        send_nack(&frame, GDFU_NACK_SEQUENCE);
         continue;
       }
       // [dBm] or [dBm][capabilities]; the second byte comes only from a
@@ -463,6 +567,16 @@ uint32_t dfu_transport_radio_update_start(void)
 
     if (frame.type == GDFU_PKT_DATA)
     {
+      uint16_t plain_len = frame.length;
+      if (has_key())
+      {
+        // A bad tag is a frame that never arrived: no reply, no state change.
+        if (!gdfu_auth_check(&m_keys, GDFU_PKT_DATA, frame.offset, frame.payload, frame.length))
+        {
+          continue;
+        }
+        plain_len = (uint16_t)(frame.length - GDFU_AUTH_TAG_LEN);
+      }
       // Fast link: MORE means another DATA frame is already on its way, so
       // stay silent and keep listening; the burst's last frame gets one ACK
       // carrying the confirmed offset.
@@ -501,11 +615,16 @@ uint32_t dfu_transport_radio_update_start(void)
       }
       if (!data_res.duplicate)
       {
+        last_session_ms = board_millis();
+        if (has_key())
+        {
+          gdfu_auth_crypt(&m_keys, frame.offset, frame.payload, plain_len);
+        }
         uint32_t dfu_err;
         if (confirmed_offset == 0u && frame.offset == 0u)
         {
           /* First DATA frame carries the init packet (device metadata + CRC16). */
-          dfu_err = process_init_payload(frame.payload, frame.length);
+          dfu_err = process_init_payload(frame.payload, plain_len);
           if (dfu_err != NRF_SUCCESS)
           {
             send_reply(&frame, GDFU_PKT_NACK, GDFU_NACK_FLASH, NULL, 0u, m_fast);
@@ -515,7 +634,7 @@ uint32_t dfu_transport_radio_update_start(void)
         }
         else
         {
-          dfu_err = process_data_payload(frame.payload, frame.length);
+          dfu_err = process_data_payload(frame.payload, plain_len);
           if (dfu_err != NRF_SUCCESS && dfu_err != NRF_ERROR_INVALID_LENGTH)
           {
             if (more)
@@ -526,6 +645,10 @@ uint32_t dfu_transport_radio_update_start(void)
             send_reply(&frame, GDFU_PKT_NACK, GDFU_NACK_FLASH, NULL, 0u, m_fast);
             recover_session();
             continue;
+          }
+          if ((plain_len % sizeof(uint32_t)) == 0u) // else process_data_payload() wrote nothing
+          {
+            m_image_received += plain_len;
           }
         }
       }
@@ -538,7 +661,14 @@ uint32_t dfu_transport_radio_update_start(void)
 
     if (frame.type == GDFU_PKT_FINISH)
     {
-      bool const force_bl = frame.length == 1u && (frame.payload[0] & GDFU_FINISH_FORCE_BL);
+      if (has_key() && !image_complete())
+      {
+        send_nack(&frame, GDFU_NACK_SEQUENCE);
+        continue;
+      }
+      // With a key the authenticated START decides; this frame is not authenticated.
+      bool const force_bl = has_key() ? m_force_bl
+                                      : frame.length == 1u && (frame.payload[0] & GDFU_FINISH_FORCE_BL);
       // Always validate (CRC16 + SDK state to WAIT_4_ACTIVATE); force skips only the marker.
       bool const valid = dfu_image_validate() == NRF_SUCCESS;
       if (valid && !force_bl && !bootloader_image_compatible())
@@ -550,6 +680,7 @@ uint32_t dfu_transport_radio_update_start(void)
       }
       else if (dfu_image_activate() == NRF_SUCCESS)
       {
+        gdfu_auth_wipe(&m_keys);
         send_ack(&frame, m_session.confirmed_offset);
         finish_ack_window(&frame, m_session.confirmed_offset);
         m_done = true;
@@ -564,6 +695,13 @@ uint32_t dfu_transport_radio_update_start(void)
 
     if (frame.type == GDFU_PKT_ABORT)
     {
+      if (has_key())
+      {
+        // Anyone can send it. The NACK lets the proxy go idle; the idle clock
+        // ends the session here.
+        send_nack(&frame, GDFU_NACK_AUTH);
+        continue;
+      }
       send_ack(&frame, 0u);
       recover_session();
       continue;

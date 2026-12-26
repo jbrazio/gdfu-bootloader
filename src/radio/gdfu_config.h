@@ -13,6 +13,7 @@
 #define GDFU_BOARD_ID 0u
 #endif
 #define GDFU_SESSION_TIMEOUT_MS 30000u
+#define GDFU_CHALLENGE_LIFETIME_MS 60000u // target with a key: a new challenge after this much advertising
 #define GDFU_DATA_ACK_TIMEOUT_MS 2000u // target: receive window during a session
 // Proxy, per DATA attempt (transmit and ACK window). A full DATA frame takes
 // 23.5 ms on air (226 bytes + 9 bytes of PHY framing at 80 kbps) and the

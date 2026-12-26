@@ -139,7 +139,7 @@ Released proxies ignore bytes after the ones they know. A target without a key s
 | `ABORT` | `NACK` 16, session continues |
 
 - The tag is checked before `gdfu_session_data()`, because that call advances the confirmed offset. The offset advances by the sealed length; flash receives the plain bytes.
-- The 30-second idle clock restarts only on an accepted `START` and on `DATA` that advances the offset. Forged frames can then neither end a session nor hold it open.
+- The 30-second idle clock restarts only on an accepted `START` and on `DATA` that advances the offset. Forged frames can then neither end a session nor hold it open. A repeated `START` and `SET_TX_POWER` do not restart it either, so the first `DATA` must arrive within 30 seconds of the `START` ACK.
 - `ABORT` cannot be tagged, because the proxy also sends it on its own when the app disconnects. The `NACK` lets the proxy go idle at once, while the target drops the session through the idle clock.
 - `FINISH` needs no tag. With every byte authenticated, a forged one can only activate the image the owner sent.
 

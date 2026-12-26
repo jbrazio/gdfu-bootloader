@@ -453,7 +453,8 @@ uint32_t dfu_transport_radio_update_start(void)
 
     if (frame.type == GDFU_PKT_START)
     {
-      if (has_key() && advertising && !start_authentic(&frame))
+      // Every state but an open session, which cannot start another one below.
+      if (has_key() && m_session.state != GDFU_STATE_RECEIVING && !start_authentic(&frame))
       {
         send_nack(&frame, GDFU_NACK_AUTH);
         continue;

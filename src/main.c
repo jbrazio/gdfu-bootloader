@@ -421,12 +421,6 @@ static uint32_t ble_stack_init(void) {
   varclr(&blecfg);
   blecfg.common_cfg.vs_uuid_cfg.vs_uuid_count = 10;
   APP_ERROR_CHECK(sd_ble_cfg_set(BLE_COMMON_CFG_VS_UUID, &blecfg, ram_start));
-
-  // The values of the 9 characteristics take 641 bytes before the table's own
-  // overhead, too close to the 1408-byte default. RAM below ram_start is free for it.
-  varclr(&blecfg);
-  blecfg.gatts_cfg.attr_tab_size.attr_tab_size = 2048;
-  APP_ERROR_CHECK(sd_ble_cfg_set(BLE_GATTS_CFG_ATTR_TAB_SIZE, &blecfg, ram_start));
 #endif
 
 

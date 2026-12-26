@@ -1,6 +1,8 @@
 import unittest
 
 from protocol import (
+    CAP_AUTH,
+    CAP_FAST_LINK,
     FLAG_MORE,
     Frame,
     FrameError,
@@ -8,10 +10,17 @@ from protocol import (
     Profile,
     TransferEvent,
     TransferState,
+    aes128,
+    auth_crypt,
+    auth_fingerprint,
+    auth_session_keys,
+    cmac,
     decode_frame,
     encode_frame,
+    seal_data,
+    seal_start,
 )
-from vectors import load_vectors
+from vectors import load_auth, load_vectors
 
 
 class FrameTests(unittest.TestCase):
@@ -61,6 +70,57 @@ class VectorTests(unittest.TestCase):
         with self.assertRaisesRegex(FrameError, "flags"):
             encode_frame(frame)
 
+
+class AuthVectorTests(unittest.TestCase):
+    """The `auth` section of tests/test-vectors.json (docs/PROTOCOL_AUTH.md)."""
+
+    def setUp(self) -> None:
+        self.auth = load_auth()
+        self.key, self.challenge, self.nonce, self.k_enc, self.k_mac = (
+            bytes.fromhex(self.auth[name]) for name in ("key", "challenge", "app_nonce", "k_enc", "k_mac"))
+        self.target_id = int(self.auth["target_id"], 16)
+
+    def frame(self, kind: PacketType, entry: dict, offset: int, session_id: int) -> bytes:
+        return encode_frame(Frame(kind, Profile(self.auth["profile"]), self.target_id, session_id,
+                                  int(entry.get("sequence", "0"), 16), offset, bytes.fromhex(entry["payload"]),
+                                  entry.get("flags", 0)))
+
+    def test_reference_cipher_matches_published_examples(self) -> None:
+        """Catches an error in the AES or CMAC reference itself (FIPS 197 C.1, RFC 4493)."""
+        self.assertEqual(aes128(bytes(range(16)), bytes.fromhex("00112233445566778899AABBCCDDEEFF")).hex(),
+                         "69c4e0d86a7b0430d8cdb78070b4c55a")
+        key = bytes.fromhex("2B7E151628AED2A6ABF7158809CF4F3C")
+        message = bytes.fromhex("6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E51"
+                                "30C81C46A35CE411E5FBC1191A0A52EFF69F2445DF4F9B17AD2B417BE66C3710")
+        for length, expected in ((0, "bb1d6929e95937287fa37d129b756746"), (16, "070a16b46b4d4144f79bdd9dd04a287c"),
+                                 (40, "dfa66747de9ae63030ca32611497c827"), (64, "51f0bebf7e3b9d92fc49741779363cfe")):
+            self.assertEqual(cmac(key, message[:length]).hex(), expected)
+
+    def test_keys_and_fingerprint(self) -> None:
+        """Catches a change of the key derivation, which would lock out every keyed target."""
+        self.assertEqual(auth_fingerprint(self.key), bytes.fromhex(self.auth["fingerprint"]))
+        self.assertEqual(auth_session_keys(self.key, self.challenge, self.nonce, self.target_id), (self.k_enc, self.k_mac))
+
+    def test_beacon(self) -> None:
+        """Catches a change of the 22-byte BEACON payload."""
+        beacon = self.auth["beacon"]
+        payload = bytes([5, CAP_FAST_LINK | CAP_AUTH]) + self.challenge + bytes.fromhex(self.auth["fingerprint"])
+        self.assertEqual(payload, bytes.fromhex(beacon["payload"]))
+        self.assertEqual(self.frame(PacketType.BEACON, beacon, 0, 0), bytes.fromhex(beacon["hex"]))
+
+    def test_sealed_start_and_data(self) -> None:
+        """Catches a change of the tag input, the counter block or the sealed layout."""
+        session_id = int(self.auth["session_id"], 16)
+        start = self.auth["start"]
+        self.assertEqual(seal_start(self.k_mac, bytes.fromhex(start["image"]), self.nonce, start["start_flags"]),
+                         bytes.fromhex(start["payload"]))
+        self.assertEqual(self.frame(PacketType.START, start, 0, session_id), bytes.fromhex(start["hex"]))
+        for data in self.auth["data"]:
+            offset, plain, payload = int(data["offset"], 16), bytes.fromhex(data["plain"]), bytes.fromhex(data["payload"])
+            self.assertEqual(seal_data(self.k_enc, self.k_mac, offset, plain), payload)
+            self.assertEqual(auth_crypt(self.k_enc, offset, payload[:-8]), plain)
+            if "hex" in data:
+                self.assertEqual(self.frame(PacketType.DATA, data, offset, session_id), bytes.fromhex(data["hex"]))
 
 class TransferStateTests(unittest.TestCase):
     def test_receiving_duplicate_data_does_not_advance_confirmed_offset(self) -> None:

@@ -105,6 +105,8 @@ if (GFSK_DFU_REPEATER STREQUAL "1" OR GFSK_DFU_COMPANION STREQUAL "1")
 endif ()
 if (GFSK_DFU_REPEATER STREQUAL "1")
   target_sources(bootloader PUBLIC
+    src/radio/gdfu_auth.c
+    src/radio/gdfu_auth_port_nrf.c
     src/radio/gdfu_state.c
     src/radio/dfu_transport_radio.c
     )

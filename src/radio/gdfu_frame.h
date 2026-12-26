@@ -45,6 +45,7 @@ typedef enum
   GDFU_NACK_RADIO = 13,     // radio transport failure
   GDFU_NACK_BUSY = 14,      // session still open; clears after GDFU_SESSION_TIMEOUT_MS
   GDFU_NACK_BL_INCOMPATIBLE = 15, // bootloader image lacks this build's GFSK marker
+  GDFU_NACK_AUTH = 16,      // target has a key: START not authenticated, or an ABORT
 } gdfu_nack_code_t;
 
 // Optional 1-byte FINISH payload bit: activate a bootloader without the GFSK

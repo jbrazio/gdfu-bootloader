@@ -28,6 +28,7 @@
 // DATA frames per ACK. The app keeps 8 chunks unconfirmed, so bursts of 4 let
 // it refill one half of the queue over BLE while the other half is on air.
 #define GDFU_CAP_FAST_LINK 0x01u
+#define GDFU_CAP_AUTH 0x02u // BEACON capability bit 1: the target holds a key (docs/PROTOCOL_AUTH.md)
 #define GDFU_FAST_TURNAROUND_US 3000u
 #define GDFU_WINDOW_FRAMES 4u
 #define GDFU_CONTROL_TIMEOUT_MS 10000u

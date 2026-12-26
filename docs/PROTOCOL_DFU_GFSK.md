@@ -6,7 +6,9 @@ Canonical contract for the GFSK radio link between the ESP32 proxy and the nRF52
 
 GDFU transfers **application images only**. The sender supplies application metadata in `START` and the init packet with the final image CRC16; the target rejects non-application modes, invalid metadata, unsafe flash ranges, and a wrong CRC before activation.
 
-The link is unauthenticated: any device in range can observe beacons and send frames. The frame CRC32, the final image CRC16, and the target and random session IDs provide integrity and session isolation. They are **not sender authentication** and do not prove firmware origin. There is no encryption and no rollback protection.
+This document describes a target without a device key. A target with a key accepts only authenticated, encrypted updates, and [GDFU authenticated transfer](PROTOCOL_AUTH.md) lists what changes for it.
+
+Without a key the link is unauthenticated: any device in range can observe beacons and send frames. The frame CRC32, the final image CRC16, and the target and random session IDs provide integrity and session isolation. They are **not sender authentication** and do not prove firmware origin. There is no encryption and no rollback protection.
 
 ## Profiles
 
@@ -74,7 +76,7 @@ ID rules:
 
 | Value | Type | Payload / behavior |
 |---:|---|---|
-| 1 | `BEACON` | `[board ID][capabilities]`. The board ID is listed under Board IDs. Capability bit 0 is `GDFU_CAP_FAST_LINK` (see Fast link). Older bootloaders send only the board ID, or an empty payload, which receivers read as board 0, unknown. Receivers ignore extra bytes. Sent every 5 s while the target is advertising. Carries the target ID and the compiled profile in the header. |
+| 1 | `BEACON` | `[board ID][capabilities]`. The board ID is listed under Board IDs. Capability bit 0 (`0x01`) is `GDFU_CAP_FAST_LINK` (see Fast link). Bit 1 (`0x02`) is `GDFU_CAP_AUTH`: the target has a device key, and the payload is 22 bytes, `[board ID][capabilities][challenge:16][fingerprint:4]` ([authenticated transfer](PROTOCOL_AUTH.md#beacon)). Older bootloaders send only the board ID, or an empty payload, which receivers read as board 0, unknown. Receivers ignore extra bytes. Sent every 5 s while the target is advertising. Carries the target ID and the compiled profile in the header. |
 | 2 | `START` | 16-byte packed Nordic `dfu_start_packet_t` (little-endian struct; see Application metadata). Target validates target ID, profile, mode, and sizes, then erases before acknowledging. |
 | 3 | `READY` | Reserved value. No current sender: `START` acceptance is the `ACK`. |
 | 4 | `DATA` | Image byte range at exact `offset`. Offset zero carries the init packet. The receiver writes only fresh in-order data. |
@@ -207,6 +209,7 @@ Error codes travel in the `NACK` offset field on RF and in `STATUS.last_error` o
 | 13 | radio/BLE transport failure | target: `SET_TX_POWER` radio failure; proxy: RF op failure |
 | 14 | target busy (session still open) | target: `START` while another session is open; clears after the 30 s session timeout |
 | 15 | bootloader image is not a GFSK build for this board and band | target: `FINISH` of a bootloader without this build's marker and without the force bit |
+| 16 | authentication required or failed | target with a device key: `START` that is not sealed with its key and current challenge, or any `ABORT` ([authenticated transfer](PROTOCOL_AUTH.md)). The refused frame erases nothing |
 
 ## Test vectors
 
@@ -229,5 +232,7 @@ All four valid vectors are v1 `DATA` packets with target `0x01020304`, session `
 | `data-length-overrun` | length `0x0003` with a 2-byte payload | rejected: `length` |
 
 The Python codec (`tests/test_protocol.py`), the bootloader C codec (`tests/test_gdfu_frame.c`, through the generated `tests/gdfu_test_vectors.h`), the proxy C codec and the app codec all check against these frames. Tests load wire bytes from the file and do not hard-code them.
+
+The `auth` section of the same file holds the vectors of the [authenticated transfer](PROTOCOL_AUTH.md#test-vectors): key, session keys, fingerprint, and the sealed payloads and frames. `tests/protocol.py` and `src/radio/gdfu_auth.c` both check against it.
 
 When `tests/test-vectors.json` changes, open an issue in [gdfu-proxy](https://github.com/jbrazio/gdfu-proxy/issues) and in [gdfu](https://github.com/jbrazio/gdfu/issues) that links the change, so both repositories can update their copies.

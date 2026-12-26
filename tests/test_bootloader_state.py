@@ -139,6 +139,18 @@ class BootloaderStateTests(unittest.TestCase):
             )
             subprocess.run([str(binary)], check=True)
 
+    def test_auth_cryptography_matches_shared_vectors(self) -> None:
+        """Catches CMAC, CTR or key derivation diverging from RFC 4493 and the app's vectors."""
+        root = Path(__file__).parents[1]
+        with tempfile.TemporaryDirectory() as output:
+            binary = Path(output) / "gdfu-auth-test"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-I", str(root / "src" / "radio"),
+                 "-I", str(root / "tests"), str(root / "tests" / "test_gdfu_auth.c"), str(root / "src" / "radio" / "gdfu_auth.c"), "-o", str(binary)],
+                check=True,
+            )
+            subprocess.run([str(binary)], check=True)
+
     def test_c_vector_header_matches_json_vectors(self) -> None:
         """Catches tests/gdfu_test_vectors.h going stale after tests/test-vectors.json changes."""
         header = Path(__file__).with_name("gdfu_test_vectors.h").read_text(encoding="utf-8")

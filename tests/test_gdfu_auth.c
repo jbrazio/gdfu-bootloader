@@ -50,6 +50,15 @@ static gdfu_auth_keys_t vector_keys(void)
   return keys;
 }
 
+// The sender's side of gdfu_auth_check().
+static void seal_tag(const gdfu_auth_keys_t *keys, uint8_t type, uint8_t *payload, size_t body)
+{
+  uint8_t msg[5u + GDFU_MAX_PAYLOAD] = { type }, mac[16]; // offset 0
+  memcpy(&msg[5], payload, body);
+  gdfu_auth_cmac(keys->mac, msg, 5u + body, mac);
+  memcpy(&payload[body], mac, GDFU_AUTH_TAG_LEN);
+}
+
 static void check_sealed(uint8_t type, uint32_t offset, const uint8_t *payload, size_t len)
 {
   gdfu_auth_keys_t const keys = vector_keys();
@@ -100,19 +109,216 @@ static void test_limits(void)
   uint8_t payload[GDFU_MAX_PAYLOAD + 1u];
   memset(payload, 0x5A, sizeof(payload));
   // The largest payload; a tag without a body and an oversized length are refused.
-  gdfu_auth_tag(&keys, GDFU_PKT_DATA, 0u, payload, GDFU_MAX_PAYLOAD - GDFU_AUTH_TAG_LEN, &payload[GDFU_MAX_PAYLOAD - GDFU_AUTH_TAG_LEN]);
+  seal_tag(&keys, GDFU_PKT_DATA, payload, GDFU_AUTH_MAX_PLAIN);
   assert(gdfu_auth_check(&keys, GDFU_PKT_DATA, 0u, payload, GDFU_MAX_PAYLOAD));
   assert(!gdfu_auth_check(&keys, GDFU_PKT_DATA, 0u, payload, GDFU_MAX_PAYLOAD + 1u));
-  gdfu_auth_tag(&keys, GDFU_PKT_DATA, 0u, payload, 0u, payload);
+  seal_tag(&keys, GDFU_PKT_DATA, payload, 0u);
   assert(!gdfu_auth_check(&keys, GDFU_PKT_DATA, 0u, payload, GDFU_AUTH_TAG_LEN));
+
+  // One byte more than a payload can hold is left alone.
+  uint8_t copy[GDFU_AUTH_MAX_PLAIN + 1u];
+  memcpy(copy, payload, sizeof(copy));
+  gdfu_auth_crypt(&keys, 0u, copy, sizeof(copy));
+  assert(memcmp(copy, payload, sizeof(copy)) == 0);
 
   gdfu_auth_keys_t const zero = { { 0 }, { 0 } };
   gdfu_auth_wipe(&keys);
   assert(memcmp(&keys, &zero, sizeof(keys)) == 0);
 }
 
+// ---- key slots in UICR --------------------------------------------------------
+#define SLOT_WORDS 5u
+static uint32_t s_uicr[32];
+static uint8_t s_writes_per_word[32];
+
+static void uicr_erase(void)
+{
+  memset(s_uicr, 0xFF, sizeof(s_uicr));
+  memset(s_writes_per_word, 0, sizeof(s_writes_per_word));
+}
+
+static void make_key(uint8_t seed, uint8_t *key)
+{
+  for (int i = 0; i < 16; ++i) key[i] = (uint8_t)(seed * 16 + i + 1);
+}
+
+static void expect(gdfu_auth_state_t state, uint8_t seed)
+{
+  gdfu_auth_slot_t slot;
+  memset(&slot, 0xA5, sizeof(slot));
+  gdfu_auth_select(s_uicr, &slot);
+  assert(slot.state == state);
+  uint8_t key[16] = { 0 }, fingerprint[4] = { 0 };
+  if (state == GDFU_AUTH_ACTIVE)
+  {
+    make_key(seed, key);
+    gdfu_auth_fingerprint(key, fingerprint);
+    assert(memcmp(&s_uicr[slot.index * SLOT_WORDS], key, 16) == 0);
+  }
+  assert(memcmp(slot.key, key, 16) == 0 && memcmp(slot.fingerprint, fingerprint, 4) == 0);
+}
+
+// The firmware's writes, one word at a time. s_power_loss_after counts down;
+// at zero the remaining writes do not happen.
+static int s_power_loss_after;
+static void write_word(size_t i, uint32_t value)
+{
+  if (s_power_loss_after == 0) return;
+  s_power_loss_after--;
+  assert(++s_writes_per_word[i] <= 2); // nWRITE
+  s_uicr[i] &= value;
+}
+
+// `set gdfu.key none`: used slots without a commit word first, then the
+// others, both from the lowest index. Returns the number of writes.
+static int clear_slots(void)
+{
+  int writes = 0;
+  uint32_t before[30];
+  memcpy(before, s_uicr, sizeof(before));
+  for (int committed = 0; committed <= 1; ++committed)
+    for (size_t slot = 0; slot < GDFU_AUTH_SLOTS; ++slot)
+    {
+      const uint32_t *w = &before[slot * SLOT_WORDS];
+      bool used = false;
+      for (size_t i = 0; i < SLOT_WORDS; ++i) used |= w[i] != 0xFFFFFFFFu;
+      if (!used || (w[4] != 0xFFFFFFFFu) != (committed != 0)) continue;
+      for (size_t i = 0; i < SLOT_WORDS; ++i)
+        if (w[i] != 0u) { write_word(slot * SLOT_WORDS + i, 0u); ++writes; }
+    }
+  return writes;
+}
+
+static void set_key(uint8_t seed)
+{
+  size_t slot = 0;
+  for (size_t i = 0; i < 30; ++i) if (s_uicr[i] != 0xFFFFFFFFu) slot = i / SLOT_WORDS + 1;
+  assert(slot < 6);
+  uint32_t words[SLOT_WORDS];
+  uint8_t key[16];
+  make_key(seed, key);
+  memcpy(words, key, 16);
+  gdfu_auth_fingerprint(key, (uint8_t *)&words[4]);
+  for (size_t i = 0; i < SLOT_WORDS; ++i) write_word(slot * SLOT_WORDS + i, words[i]);
+  // Older slots: every word not already zero.
+  for (size_t i = 0; i < slot * SLOT_WORDS; ++i) if (s_uicr[i] != 0u) write_word(i, 0u);
+}
+
+static void test_slots(void)
+{
+  s_power_loss_after = -1;
+  uicr_erase();
+  expect(GDFU_AUTH_NO_KEY, 0);
+  s_uicr[30] = s_uicr[31] = 0u; // reserved words mean nothing
+  expect(GDFU_AUTH_NO_KEY, 0);
+
+  // One valid slot; key words without a commit word above it change nothing.
+  uicr_erase();
+  set_key(1);
+  expect(GDFU_AUTH_ACTIVE, 1);
+  s_uicr[5] = s_uicr[6] = 0x12345678u;
+  expect(GDFU_AUTH_ACTIVE, 1);
+  // Key words alone: no key.
+  for (int i = 0; i < 5; ++i) s_uicr[i] = 0xFFFFFFFFu;
+  expect(GDFU_AUTH_NO_KEY, 0);
+
+  // Two valid slots (power loss before the older one is cleared): the highest wins.
+  uicr_erase();
+  set_key(1);
+  s_power_loss_after = 5;
+  set_key(2);
+  s_power_loss_after = -1;
+  assert(s_uicr[0] != 0u);
+  expect(GDFU_AUTH_ACTIVE, 2);
+
+  // A commit word that does not match: locked alone, ignored next to a valid slot.
+  s_uicr[9] ^= 1u;
+  expect(GDFU_AUTH_ACTIVE, 1);
+  s_uicr[4] ^= 0x100u;
+  expect(GDFU_AUTH_LOCKED, 0);
+
+  // All six slots used, then cleared, and no key again.
+  uicr_erase();
+  for (uint8_t k = 1; k <= 6; ++k)
+  {
+    set_key(k);
+    expect(GDFU_AUTH_ACTIVE, k);
+    for (size_t i = 0; i < (k - 1u) * SLOT_WORDS; ++i) assert(s_uicr[i] == 0u);
+  }
+  clear_slots();
+  expect(GDFU_AUTH_NO_KEY, 0);
+
+  // A key set after a clear.
+  uicr_erase();
+  set_key(1);
+  clear_slots();
+  expect(GDFU_AUTH_NO_KEY, 0);
+  set_key(2);
+  expect(GDFU_AUTH_ACTIVE, 2);
+}
+
+static void test_slot_power_loss(void)
+{
+  // Set key 2 over key 1: key 1 until the commit word is written, then key 2.
+  for (int writes = 0; writes <= 10; ++writes)
+  {
+    uicr_erase();
+    s_power_loss_after = -1;
+    set_key(1);
+    s_power_loss_after = writes;
+    set_key(2);
+    expect(GDFU_AUTH_ACTIVE, writes < 5 ? 1 : 2);
+  }
+  // The first key: no key until its commit word is written.
+  for (int writes = 0; writes <= 5; ++writes)
+  {
+    uicr_erase();
+    s_power_loss_after = writes;
+    set_key(1);
+    expect(writes < 5 ? GDFU_AUTH_NO_KEY : GDFU_AUTH_ACTIVE, 1);
+  }
+  // Clear with two committed slots, 1 (older) and 2 (active): never key 1, and
+  // no key only after the last write.
+  for (int writes = 0; writes <= 10; ++writes)
+  {
+    uicr_erase();
+    s_power_loss_after = -1;
+    set_key(1);
+    s_power_loss_after = 5;
+    set_key(2);
+    s_power_loss_after = writes;
+    assert(clear_slots() == 10);
+    if (writes <= 5) expect(GDFU_AUTH_ACTIVE, 2);
+    else expect(writes < 10 ? GDFU_AUTH_LOCKED : GDFU_AUTH_NO_KEY, 0);
+    // The command sent again finishes the clear.
+    s_power_loss_after = -1;
+    clear_slots();
+    expect(GDFU_AUTH_NO_KEY, 0);
+  }
+  // Clear with key 1 active and, above it, a slot that lost power before its
+  // commit word: key 1 stays until its own slot is cleared, and there is no
+  // key only after the last write.
+  for (int writes = 0; writes <= 10; ++writes)
+  {
+    uicr_erase();
+    s_power_loss_after = -1;
+    set_key(1);
+    s_power_loss_after = 3;
+    set_key(2);
+    s_power_loss_after = writes;
+    assert(clear_slots() == 10);
+    if (writes <= 5) expect(GDFU_AUTH_ACTIVE, 1);
+    else expect(writes < 10 ? GDFU_AUTH_LOCKED : GDFU_AUTH_NO_KEY, 0);
+    s_power_loss_after = -1;
+    clear_slots();
+    expect(GDFU_AUTH_NO_KEY, 0);
+  }
+}
+
 int main(void)
 {
+  test_slots();
+  test_slot_power_loss();
   test_aes_stub();
   test_cmac_rfc4493();
   test_vectors();

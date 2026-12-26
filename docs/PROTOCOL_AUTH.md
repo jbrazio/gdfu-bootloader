@@ -126,7 +126,8 @@ Released proxies ignore bytes after the ones they know. A target without a key s
 | Received | Action |
 |---|---|
 | `START`, advertising, valid tag | erase, open the session, `ACK` |
-| `START`, advertising, anything else | `NACK` 16, no other effect |
+| `START`, advertising, valid tag, image metadata refused by the DFU core | `NACK` 8, as in GDFU v1 |
+| `START`, advertising, anything else (also a valid tag with a wrong header profile or session ID 0) | `NACK` 16, no other effect |
 | `START`, session open, same header session ID | repeat the `ACK` |
 | `START`, session open, other session ID | `NACK` 14, no other effect |
 | `DATA`, valid tag | decrypt, then process as in GDFU v1 |
@@ -222,7 +223,7 @@ Power loss before step 4 leaves the old key active and uses up that slot. No wor
 To clear the key (`set gdfu.key none`):
 
 1. If the node has no key, report success and write nothing.
-2. Go through the used slots from the lowest index to the highest, so that the active key goes last. In each one, write zero to each word that is not already zero.
+2. First clear the used slots that have no commit word (commit word `0xFFFFFFFF`). Then go through the other used slots from the lowest index to the highest, so that the active key goes last. In each slot, write zero to each word that is not already zero.
 3. Read back that every used slot is a cleared slot.
 
 Power loss during the clear leaves a damaged slot, so the node fails closed and never goes back to an older key. Send the command again to finish. Empty slots stay empty, so a new key can be set later. Each word is still written twice at most: once with the key and once with zero.

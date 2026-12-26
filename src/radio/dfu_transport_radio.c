@@ -10,6 +10,7 @@
 #include "dfu_init.h"
 #include "dfu_transport.h"
 #include "dfu_types.h"
+#include "gdfu_auth.h"
 #include "gdfu_frame.h"
 #include "gdfu_radio_hal.h"
 #include "gdfu_state.h"
@@ -33,6 +34,7 @@ static bool m_fast = false;
 static gdfu_nack_code_t m_burst_fail = 0;
 static dfu_start_packet_t m_start_packet;
 static uint32_t m_last_beacon_ms;
+static gdfu_auth_slot_t m_auth; // device key, read once on entry
 
 static void dfu_cb_handler(uint32_t packet, uint32_t result, uint8_t *p_data)
 {
@@ -284,6 +286,7 @@ uint32_t dfu_transport_radio_update_start(void)
   gdfu_session_advertise(&m_session);
   dfu_register_callback(dfu_cb_handler);
   m_done = false;
+  gdfu_auth_select((const uint32_t *)NRF_UICR->CUSTOMER, &m_auth);
 
   uint8_t rx_raw[GDFU_MAX_FRAME_SIZE];
   uint32_t last_session_ms = 0; // last frame of the open session; set on START

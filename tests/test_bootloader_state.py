@@ -85,7 +85,7 @@ class BootloaderStateTests(unittest.TestCase):
         """Catches the target answering mid-burst, losing the confirmed offset on a dropped frame, or hiding a flash error behind a session NACK."""
         root = Path(__file__).parents[1]
         radio = root / "src" / "radio"
-        sources = [root / "tests" / "test_dfu_transport_radio.c", radio / "dfu_transport_radio.c", radio / "gdfu_state.c",
+        sources = [root / "tests" / "test_dfu_transport_radio.c", radio / "dfu_transport_radio.c", radio / "gdfu_auth.c", radio / "gdfu_state.c",
                    radio / "gdfu_frame.c", radio / "gdfu_radio_profile.c"]
         with tempfile.TemporaryDirectory() as output:
             binary = Path(output) / "transport-test"

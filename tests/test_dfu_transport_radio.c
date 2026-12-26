@@ -14,6 +14,7 @@
 #include "nrf_error.h"
 #include "nrf_ficr.h"
 #include "nrf_wdt.h"
+#include "aes128.h"
 
 #define TARGET 0xAABBCCDDu
 #define SID 0x1122334455667788ULL
@@ -22,6 +23,8 @@
 static NRF_FICR_Type s_ficr = { { TARGET, 0 } };
 static NRF_POWER_Type s_power;
 NRF_FICR_Type *NRF_FICR = &s_ficr;
+static NRF_UICR_Type s_uicr;
+NRF_UICR_Type *NRF_UICR = &s_uicr;
 NRF_POWER_Type *NRF_POWER = &s_power;
 static NRF_WDT_Type s_wdt;
 NRF_WDT_Type *NRF_WDT = &s_wdt;
@@ -423,6 +426,7 @@ static void test_beacon_interval_ignores_received_frames(void)
 
 int main(void)
 {
+  memset(&s_uicr, 0xFF, sizeof(s_uicr)); // no device key
   test_beacon_interval_ignores_received_frames();
   test_legacy_stop_and_wait();
   test_capability_echo();

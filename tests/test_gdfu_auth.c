@@ -189,6 +189,15 @@ static int clear_slots(void)
   return writes;
 }
 
+// Puts a complete slot in place, whatever the other slots hold.
+static void put_slot(size_t slot, uint8_t seed)
+{
+  uint8_t key[16];
+  make_key(seed, key);
+  memcpy(&s_uicr[slot * SLOT_WORDS], key, 16);
+  gdfu_auth_fingerprint(key, (uint8_t *)&s_uicr[slot * SLOT_WORDS + 4u]);
+}
+
 static void set_key(uint8_t seed)
 {
   size_t slot = 0;
@@ -257,6 +266,28 @@ static void test_slots(void)
   expect(GDFU_AUTH_ACTIVE, 2);
 }
 
+// Slots 4 to 6 (index 3 to 5) are for keys set over a cable, so there can be
+// empty slots below the active one. The selection makes no difference.
+static void test_cable_slots(void)
+{
+  gdfu_auth_slot_t slot;
+
+  // Slots 1 to 3 empty, a key in slot 4.
+  uicr_erase();
+  put_slot(3, 4);
+  expect(GDFU_AUTH_ACTIVE, 4);
+  gdfu_auth_select(s_uicr, &slot);
+  assert(slot.index == 3u);
+
+  // A key in slot 2 and a cleared slot 4: cleared is not damaged, slot 2 stays active.
+  uicr_erase();
+  put_slot(1, 2);
+  memset(&s_uicr[3u * SLOT_WORDS], 0, SLOT_WORDS * sizeof(uint32_t));
+  expect(GDFU_AUTH_ACTIVE, 2);
+  gdfu_auth_select(s_uicr, &slot);
+  assert(slot.index == 1u);
+}
+
 static void test_slot_power_loss(void)
 {
   // Set key 2 over key 1: key 1 until the commit word is written, then key 2.
@@ -318,6 +349,7 @@ static void test_slot_power_loss(void)
 int main(void)
 {
   test_slots();
+  test_cable_slots();
   test_slot_power_loss();
   test_aes_stub();
   test_cmac_rfc4493();

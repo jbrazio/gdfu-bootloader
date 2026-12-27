@@ -208,6 +208,8 @@ make BOARD=heltec_t114 GFSK_DFU_REPEATER=1 SERIAL=/dev/ttyACM0 flash-dfu # USB C
 make BOARD=heltec_t114 GFSK_DFU_REPEATER=1 flash                         # SWD via nrfjprog
 ```
 
+**Warning:** with `nrfjprog`, `make flash` erases the UICR, which holds the [device key](docs/PROTOCOL_AUTH.md#key-storage-on-the-target). The node then accepts updates without a key until you set the key again.
+
 SWD also supports `FLASHER=pyocd`. A blank target needs an initial SWD installation; UF2 and serial DFU updates require a compatible bootloader already installed.
 
 ### Testing

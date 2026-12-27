@@ -487,8 +487,7 @@ static void service_radio(void)
   gdfu_frame_t bcn;
   if (gdfu_frame_decode(rx_buf, rx_len, &bcn) && bcn.type == GDFU_PKT_BEACON)
   {
-    gdfu_proxy_on_beacon(&s_state, bcn.target_id, bcn.profile, bcn.length > 0u ? bcn.payload[0] : 0u,
-                         bcn.length > 1u ? bcn.payload[1] : 0u, rssi, s_now);
+    gdfu_proxy_on_beacon(&s_state, bcn.target_id, bcn.profile, bcn.payload, bcn.length, rssi, s_now);
     publish_discovery();
   }
   idle_rx_start(); // keep listening
@@ -880,7 +879,7 @@ void gdfu_proxy_write(uint16_t characteristic, const uint8_t *data, size_t lengt
 
 static size_t read_discovery(uint8_t *out, size_t cap)
 {
-  uint8_t boards[GDFU_PROXY_DISCOVERY_CAPACITY];
+  uint8_t boards[GDFU_PROXY_DISCOVERY_CAPACITY], caps[GDFU_PROXY_DISCOVERY_CAPACITY];
   uint8_t live = 0;
   if (cap < 1) return 0;
   for (size_t i = 0; i < s_state.beacon_count; ++i)
@@ -888,18 +887,20 @@ static size_t read_discovery(uint8_t *out, size_t cap)
     uint32_t age = s_now - s_state.beacons[i].last_seen_ms;
     if (age > GDFU_PROXY_DISCOVERY_TTL_MS) continue;
     size_t off = 1 + live * 8u;
-    if (off + 8u + (size_t)(live + 1u) > cap) break;
+    if (off + 8u + 2u * (live + 1u) > cap) break;
     put_u32(&out[off], s_state.beacons[i].target_id);
     out[off + 4] = s_state.beacons[i].profile;
     out[off + 5] = (uint8_t) s_state.beacons[i].rssi;
     uint16_t ttl_s = (uint16_t)((GDFU_PROXY_DISCOVERY_TTL_MS - age) / 1000u);
     out[off + 6] = (uint8_t)(ttl_s >> 8);
     out[off + 7] = (uint8_t) ttl_s;
+    caps[live] = s_state.beacons[i].caps;
     boards[live++] = s_state.beacons[i].board;
   }
   out[0] = live;
   memcpy(&out[1 + live * 8u], boards, live);
-  return 1u + live * 9u;
+  memcpy(&out[1 + live * 9u], caps, live); // released apps ignore bytes after the board IDs
+  return 1u + live * 10u;
 }
 
 static uint32_t version_part(const char **p)
@@ -954,6 +955,11 @@ size_t gdfu_proxy_read(uint16_t characteristic, uint8_t *out, size_t cap)
       return 1;
     case GDFU_CHAR_DISCOVERY:
       return read_discovery(out, cap);
+    case GDFU_CHAR_TARGET_AUTH:
+      // Built on each read, so it follows the selection, new beacons and expiry.
+      if (cap < GDFU_TARGET_AUTH_SIZE) return 0;
+      gdfu_proxy_target_auth(&s_state, s_now, out);
+      return GDFU_TARGET_AUTH_SIZE;
     case GDFU_CHAR_STATUS:
       if (cap < GDFU_PROXY_STATUS_LEN) return 0;
       memcpy(out, s_status, GDFU_PROXY_STATUS_LEN);

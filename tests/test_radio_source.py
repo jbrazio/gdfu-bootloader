@@ -34,6 +34,14 @@ class RadioSourceTests(unittest.TestCase):
         self.assertIn("int gdfu_radio_set_tx_power(uint8_t dbm)", hal)
         self.assertIn("SX1262_SET_TX_PARAMS, dbm, 0x04", hal)
 
+    def test_session_keys_are_wiped(self) -> None:
+        """Catches session keys staying in RAM after a session ends or the image is activated."""
+        source = (Path(__file__).parents[1] / "src" / "radio" / "dfu_transport_radio.c").read_text(encoding="utf-8")
+        recover = source[source.index("static void recover_session(void)"):source.index("static void send_beacon(")]
+        self.assertIn("gdfu_auth_wipe(&m_keys);", recover)
+        activated = source[source.index("else if (dfu_image_activate() == NRF_SUCCESS)"):]
+        self.assertLess(activated.index("gdfu_auth_wipe(&m_keys);"), activated.index("finish_ack_window("))
+
     def test_first_data_frame_carries_init_packet(self) -> None:
         """Catches the target expecting image bytes before the init packet."""
         source = (Path(__file__).parents[1] / "src" / "radio" / "dfu_transport_radio.c").read_text(encoding="utf-8")

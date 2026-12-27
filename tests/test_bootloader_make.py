@@ -93,6 +93,7 @@ class BootloaderMakeTests(unittest.TestCase):
         self.assertNotIn("ble_dfu.c", output)
         self.assertNotIn("dfu_transport_radio.c", output)
         self.assertNotIn("gdfu_state.c", output)
+        self.assertNotIn("gdfu_auth", output)
         # No room for the UF2 drive in the proxy image; serial DFU keeps CDC.
         self.assertNotIn("msc_device.c", output)
         self.assertNotIn("ghostfat.c", output)

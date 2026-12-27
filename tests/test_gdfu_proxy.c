@@ -234,10 +234,11 @@ static void test_discovery_entries_and_ttl(void)
   inject_beacon(0x01020304u, 1);
   uint8_t disc[GDFU_PROXY_DISCOVERY_MAX_LEN];
   size_t n = gdfu_proxy_read(GDFU_CHAR_DISCOVERY, disc, sizeof(disc));
-  assert(n == 1 + 9 && disc[0] == 1);
+  assert(n == 1 + 10 && disc[0] == 1);
   assert(be32(&disc[1]) == 0x01020304u && disc[5] == 1 && (int8_t) disc[6] == -70);
   assert(((disc[7] << 8) | disc[8]) == 15); // ttl_s
   assert(disc[9] == 1);                     // board trailer
+  assert(disc[10] == 0);                    // capabilities trailer: none in a 1-byte BEACON
   assert(s_rx_active);                      // back to listening after a beacon
 
   int before = s_notify[GDFU_CHAR_DISCOVERY];
@@ -943,6 +944,143 @@ static void test_radio_failure_while_listening_reinits_radio(void)
   reset_all();
 }
 
+// ---- authenticated transfer: the proxy only relays (docs/PROTOCOL_AUTH.md) ------
+#define KEYED 0xAABBCCDDu
+static void inject_auth_beacon(uint32_t target, uint8_t first) // challenge and fingerprint: first, first+1, ...
+{
+  uint8_t p[22] = { 1, GDFU_CAP_FAST_LINK | GDFU_CAP_AUTH };
+  for (uint8_t i = 0; i < 20u; ++i) p[2 + i] = (uint8_t)(first + i);
+  inject(GDFU_PKT_BEACON, target, 0, 0, 0, p, sizeof(p));
+}
+static void expect_target_auth(uint32_t target, uint8_t caps, uint8_t first) // first 0: zero challenge and fingerprint
+{
+  uint8_t v[GDFU_TARGET_AUTH_SIZE + 1u];
+  assert(GDFU_TARGET_AUTH_SIZE == 25u);
+  assert(gdfu_proxy_read(GDFU_CHAR_TARGET_AUTH, v, sizeof(v)) == GDFU_TARGET_AUTH_SIZE);
+  assert(be32(v) == target && v[4] == caps);
+  for (uint8_t i = 0; i < 20u; ++i) assert(v[5 + i] == (first ? (uint8_t)(first + i) : 0u));
+}
+
+static void test_discovery_with_16_targets(void)
+{
+  reset_all();
+  for (uint32_t i = 0; i < 16u; ++i)
+  {
+    uint8_t const beacon[2] = { (uint8_t)(i + 1u), GDFU_CAP_FAST_LINK };
+    if (i % 2u) inject_auth_beacon(0x100u + i, 0x10);
+    else inject(GDFU_PKT_BEACON, 0x100u + i, 0, 0, 0, beacon, 2);
+  }
+  uint8_t disc[GDFU_PROXY_DISCOVERY_MAX_LEN + 1u];
+  assert(gdfu_proxy_read(GDFU_CHAR_DISCOVERY, disc, GDFU_PROXY_DISCOVERY_MAX_LEN) == 161u);
+  assert(disc[0] == 16);
+  for (uint32_t i = 0; i < 16u; ++i)
+  {
+    assert(be32(&disc[1 + 8 * i]) == 0x100u + i);
+    assert(disc[1 + 128 + i] == (i % 2u ? 1u : i + 1u));                       // board IDs, where released apps read them
+    assert(disc[1 + 144 + i] == (i % 2u ? GDFU_CAP_FAST_LINK | GDFU_CAP_AUTH : GDFU_CAP_FAST_LINK));
+  }
+  // A smaller buffer drops whole targets, never part of a trailer.
+  assert(gdfu_proxy_read(GDFU_CHAR_DISCOVERY, disc, 160u) == 151u && disc[0] == 15);
+}
+
+static void test_target_auth_follows_the_selection(void)
+{
+  reset_all();
+  expect_target_auth(0, 0, 0);
+  uint8_t small[GDFU_TARGET_AUTH_SIZE - 1u];
+  assert(gdfu_proxy_read(GDFU_CHAR_TARGET_AUTH, small, sizeof(small)) == 0u);
+  inject_auth_beacon(KEYED, 0x10);
+  uint8_t const plain[2] = { 1, GDFU_CAP_FAST_LINK };
+  inject(GDFU_PKT_BEACON, 0x01020304u, 0, 0, 0, plain, 2); // released target
+  expect_target_auth(0, 0, 0);
+  select_target(KEYED);
+  expect_target_auth(KEYED, 0x03, 0x10);
+  inject_auth_beacon(KEYED, 0x50);
+  expect_target_auth(KEYED, 0x03, 0x50);
+  select_target(0x01020304u);
+  expect_target_auth(0x01020304u, GDFU_CAP_FAST_LINK, 0);
+
+  // Selection cleared by ABORT.
+  select_target(KEYED);
+  cmd(GDFU_PROXY_CMD_ABORT, NULL, 0);
+  gdfu_proxy_poll(++now);
+  finish_tx();
+  inject(GDFU_PKT_NACK, KEYED, last_tx().session_id, last_tx().sequence, GDFU_NACK_SESSION, NULL, 0);
+  expect_target_auth(0, 0, 0);
+
+  // The entry of the selected target expires, then comes back.
+  inject_auth_beacon(KEYED, 0x60);
+  select_target(KEYED);
+  tick(GDFU_PROXY_DISCOVERY_TTL_MS);
+  expect_target_auth(KEYED, 0x03, 0x60);
+  tick(5); // test_gdfu_proxy_state.c checks the exact limit
+  expect_target_auth(0, 0, 0);
+  inject_auth_beacon(KEYED, 0x70);
+  expect_target_auth(KEYED, 0x03, 0x70);
+}
+
+static uint64_t start_sealed(const uint8_t *start)
+{
+  inject_auth_beacon(KEYED, 0x10);
+  select_target(KEYED);
+  cmd(GDFU_PROXY_CMD_START_DFU, start, 36);
+  gdfu_proxy_poll(++now);
+  gdfu_frame_t const f = last_tx();
+  assert(f.type == GDFU_PKT_START && f.length == 36 && memcmp(f.payload, start, 36) == 0);
+  finish_tx();
+  return f.session_id;
+}
+
+static void test_sealed_payloads_go_out_unchanged(void)
+{
+  reset_all();
+  uint8_t start[36] = { 4 }, chunk[192];
+  for (uint8_t i = 16; i < 36; ++i) start[i] = (uint8_t)(0xE0 + i);
+  uint64_t const sid = start_sealed(start);
+  inject(GDFU_PKT_ACK, KEYED, sid, 0, 0, NULL, 0);
+  gdfu_frame_t f = last_tx();
+  // The proxy offers only the fast link, never the target's auth bit.
+  assert(f.type == GDFU_PKT_SET_TX_POWER && f.length == 2 && f.payload[1] == GDFU_CAP_FAST_LINK);
+  finish_tx();
+  uint8_t const agreed = GDFU_CAP_FAST_LINK;
+  inject(GDFU_PKT_ACK, KEYED, sid, f.sequence, 0, &agreed, 1);
+  assert(status_byte() == GDFU_PROXY_STATUS_STREAMING);
+  uint32_t offset = 0;
+  uint16_t const sizes[2] = { 22, 192 };
+  for (int n = 0; n < 2; ++n)
+  {
+    for (int i = 0; i < 192; ++i) chunk[i] = (uint8_t)(i * 5 + n);
+    gdfu_proxy_write(GDFU_CHAR_DATA_STREAM, chunk, sizes[n]);
+    gdfu_proxy_poll(++now);
+    f = last_tx();
+    assert(f.type == GDFU_PKT_DATA && f.offset == offset && f.length == sizes[n] && memcmp(f.payload, chunk, sizes[n]) == 0);
+    finish_tx();
+    offset += sizes[n];
+    inject(GDFU_PKT_ACK, KEYED, sid, f.sequence, offset, NULL, 0);
+    assert(confirmed() == offset);
+  }
+
+  // The target answers ABORT with NACK 16: idle at once, selection gone.
+  cmd(GDFU_PROXY_CMD_ABORT, NULL, 0);
+  gdfu_proxy_poll(++now);
+  f = last_tx();
+  assert(f.type == GDFU_PKT_ABORT);
+  finish_tx();
+  inject(GDFU_PKT_NACK, KEYED, sid, f.sequence, GDFU_NACK_AUTH, NULL, 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_IDLE && last_error() == 0);
+  expect_target_auth(0, 0, 0);
+}
+
+static void test_auth_nack_to_start_is_reported(void)
+{
+  reset_all();
+  uint8_t const start[36] = { 4 };
+  uint64_t const sid = start_sealed(start);
+  inject(GDFU_PKT_NACK, KEYED, sid, 0, GDFU_NACK_AUTH, NULL, 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_ERROR && last_error() == 16);
+  expect_target_auth(0, 0, 0); // failure clears the selection
+}
+
 int main(void)
 {
   test_reads_match_contract();
@@ -968,6 +1106,10 @@ int main(void)
   test_reboot_to_app_only_when_idle();
   test_idle_rx_failures_reinit_radio();
   test_radio_failure_while_listening_reinits_radio();
+  test_discovery_with_16_targets();
+  test_target_auth_follows_the_selection();
+  test_sealed_payloads_go_out_unchanged();
+  test_auth_nack_to_start_is_reported();
   puts("gdfu_proxy ok");
   return 0;
 }

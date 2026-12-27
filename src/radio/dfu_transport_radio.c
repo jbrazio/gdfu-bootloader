@@ -286,8 +286,7 @@ uint32_t dfu_transport_radio_update_start(void)
   m_done = false;
 
   uint8_t rx_raw[GDFU_MAX_FRAME_SIZE];
-  uint8_t session_idle_ticks = 0;
-  const uint8_t max_idle_ticks = GDFU_SESSION_TIMEOUT_MS / GDFU_DATA_ACK_TIMEOUT_MS;
+  uint32_t last_session_ms = 0; // last frame of the open session; set on START
 
   // START is the point of no return: it erases the app slot. Before it, the
   // slot is untouched, so an idle target can safely go back to the app.
@@ -303,6 +302,15 @@ uint32_t dfu_transport_radio_update_start(void)
     if (nrf_wdt_started(NRF_WDT))
     {
       for (uint8_t i = 0; i < 8; i++) nrf_wdt_reload_request_set(NRF_WDT, i);
+    }
+
+    // Idle clock: time since the last frame of this session, so other traffic
+    // on the channel can neither end a session early nor keep it open. Checked
+    // before the receive window, never between a received frame and its handling.
+    if (m_session.state == GDFU_STATE_RECEIVING &&
+        (board_millis() - last_session_ms) >= GDFU_SESSION_TIMEOUT_MS)
+    {
+      recover_session();
     }
 
     bool const advertising = (m_session.state == GDFU_STATE_ADVERTISING);
@@ -338,16 +346,6 @@ uint32_t dfu_transport_radio_update_start(void)
     size_t rx_len = 0;
     int rc = gdfu_radio_recv(rx_raw, sizeof(rx_raw), &rx_len, timeout_ms);
 
-    // Elapsed-time accounting: every receive window that ends without a
-    // frame addressed to this session advances the idle clock, so co-channel
-    // traffic (other targets' beacons, noise) cannot pin a session open.
-    if (m_session.state == GDFU_STATE_RECEIVING && ++session_idle_ticks >= max_idle_ticks)
-    {
-      recover_session();
-      session_idle_ticks = 0;
-      continue;
-    }
-
     if (rc != 0 || rx_len == 0)
     {
       continue;
@@ -376,7 +374,7 @@ uint32_t dfu_transport_radio_update_start(void)
           frame.session_id == m_session.session_id)
       {
         send_ack(&frame, m_session.confirmed_offset);
-        session_idle_ticks = 0;
+        last_session_ms = board_millis();
         continue;
       }
       // A proxy reset loses its session but leaves this single-bank DFU core
@@ -411,7 +409,7 @@ uint32_t dfu_transport_radio_update_start(void)
       }
       m_fast = false;
       send_ack(&frame, 0u);
-      session_idle_ticks = 0;
+      last_session_ms = board_millis();
       continue;
     }
 
@@ -421,9 +419,9 @@ uint32_t dfu_transport_radio_update_start(void)
       continue;
     }
 
-    // Valid session traffic: any frame carrying our session ID resets the
+    // Valid session traffic: any frame carrying our session ID restarts the
     // idle clock (whether or not the command itself validates).
-    session_idle_ticks = 0;
+    last_session_ms = board_millis();
 
     if (frame.type == GDFU_PKT_SET_TX_POWER)
     {

@@ -64,7 +64,7 @@ Application start is `CODE_REGION_1_START`, i.e. the installed SoftDevice end re
 | `0x000FE000–0x000FF000` | MBR parameters |
 | `0x000FF000–0x00100000` | Bootloader settings |
 
-Session timeouts mirror the RF contract: 30-second active-session timeout (fifteen 2 s idle windows), `DATA` receive window 2 s (the proxy resends a lost `DATA` after 100 ms), control frames 10 s, `START` ACK covered by the proxy's 15 s window.
+Session timeouts mirror the RF contract: 30-second active-session timeout (measured from the last frame of the session), `DATA` receive window 2 s (the proxy resends a lost `DATA` after 100 ms), control frames 10 s, `START` ACK covered by the proxy's 15 s window.
 
 ## Build commands and artifacts
 

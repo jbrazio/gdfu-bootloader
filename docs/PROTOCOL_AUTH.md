@@ -25,8 +25,8 @@ Also not covered:
 
 - **An interrupted update** still leaves a single-bank target without an application until a later update succeeds.
 - **Physical access.** USB DFU stays open, and someone holding the node can probably read its key. Every node therefore gets its own key.
-- **A lost or compromised phone.** It holds the keys of its targets. Replace them over the mesh.
-- **Mesh admin access.** An admin can replace or clear the key, so this is only as strong as the node's admin password.
+- **A lost or compromised phone.** It holds the keys of its targets. Replace them over the mesh, or over the cable on a cable-locked node.
+- **Mesh admin access.** An admin can replace or clear the key, so this is only as strong as the node's admin password, unless the key was set over a cable (cable-locked node).
 - **Rollback.** An app with the key may install any version.
 - **False success.** Proxy status and replies are not authenticated. A fake target can acknowledge a full update and then stop its beacon, and the app reports success.
 - **Key delivery over the mesh.** The mesh protects `set gdfu.key` with its own keys. Someone who recorded the command and later gets the node's or the admin's mesh private key can read the GDFU key.
@@ -209,11 +209,13 @@ Slot `s` starts at `0x10001080 + 20 × s`. The last two registers are reserved.
 - **Active key:** the valid slot with the highest index.
 - **Cleared slot:** all five words are zero. A valid slot can never look like this, because a zero key and a zero fingerprint are forbidden.
 - **Node with a key:** any slot has a commit word other than `0xFFFFFFFF` and is not a cleared slot. If no slot is valid, the target sends a zero fingerprint and refuses every radio update until a new key is set. It fails closed.
+- **Mesh slots and cable slots:** slots 1 to 3 (index 0 to 2) take keys that arrive over a remote link. Slots 4 to 6 (index 3 to 5) take keys that arrive over a cable. The bootloader does not know the difference: it reads all six slots in the same way.
+- **Cable-locked node:** any word in slots 4 to 6 is not `0xFFFFFFFF`. A cleared cable slot keeps the node cable-locked.
 
 To set a key:
 
-1. If it equals the active key, report success and write nothing.
-2. Take the first slot above every used slot whose five words are all `0xFFFFFFFF`. If there is none, fail. A slot is used if any of its five words is not `0xFFFFFFFF`, also when it has no commit word.
+1. If it equals the active key, report success and write nothing. Exception: over a cable, if the active key is in a mesh slot, continue and write it into a cable slot.
+2. Take the first slot above every used slot whose five words are all `0xFFFFFFFF`. A remote `set` can take only slots 1 to 3. A `set` over a cable can take only slots 4 to 6. If there is none, fail. A slot is used if any of its five words is not `0xFFFFFFFF`, also when it has no commit word.
 3. Write the key words and read them back.
 4. Write the commit word and read it back.
 5. In older slots, write zero to each word that is not already zero. Never write a word that is already zero: that would be a third write.
@@ -230,7 +232,7 @@ Power loss during the clear leaves a damaged slot, so the node fails closed and 
 
 After a clear the node has no key and behaves exactly as a node that never had one: 2-byte `BEACON`, plain updates. A clear also recovers a node that is locked because of a damaged slot.
 
-A node therefore takes at most **six keys** in its life without a UICR erase. A clear does not use a slot and does not give one back.
+A node therefore takes at most **six keys** in its life without a UICR erase: three over a remote link and three over a cable. This is a maximum: slots are used in increasing order, so a node that gets its first key over a cable takes at most three. A clear does not use a slot and does not give one back.
 
 ## Setting the key over the mesh
 
@@ -247,6 +249,20 @@ The firmware:
 - rejects `set` while the admin password is still the default `password`;
 - adds `, not enforced` to the reply if the installed bootloader lacks the `GDFU-AUTH1` marker;
 - writes UICR through the NVMC directly, and refuses if the SoftDevice is enabled. `sd_flash_write` only accepts the application flash area.
+
+### Cable and remote origin
+
+A key is only as strong as the admin password if the password can change it by radio. With a leaked password, a person could set their own key over the mesh and then install their own firmware, or use up all slots. The cable slots close this for a node that the owner has at hand.
+
+- **Cable:** the node's own USB or UART serial console. **Remote:** all other origins: the mesh, BLE, and a TCP or Ethernet console. A firmware that cannot tell the origin must use the remote rules.
+- On a cable-locked node, the firmware refuses a remote `set gdfu.key <32 hex>` and a remote `set gdfu.key none` with `ERR: cable only`. It writes nothing.
+- `get gdfu.key` works from each origin. On a cable-locked node the reply ends with `, cable only`, for example `> none, cable only` after a clear. If `, not enforced` is also necessary, it comes first.
+- The firmware checks the origin first, before step 1 of the set and clear sequences. Thus a remote command on a cable-locked node gets `ERR: cable only` also when it would write nothing.
+- Over a cable, the cable lock does not apply: `set` works while a cable slot is free, and `set gdfu.key none` always works. All other checks stay the same.
+- If the power fails during a `set` over a cable, after the first key word and before the commit word, the node is cable-locked but keeps the key it had, if any. This is safe. Send the command again over the cable.
+- The firmware calculates the cable-locked state from the slots each time. It stores no flag.
+
+A node on a mountain can still get its key over the mesh. A node on the desk gets its key over the cable one time, and after that a leaked admin password cannot change or clear it.
 
 The mesh encrypts the command, but the phone app may keep it in its command history. The user guide must say to clear it.
 
@@ -268,10 +284,12 @@ Update the proxy before setting a key on the first node.
 | Situation | Way back |
 |---|---|
 | Update failed, key known | update again with the same key |
-| Key lost, application runs | set a new key over the mesh |
+| Key lost, application runs | set a new key over the mesh; on a cable-locked node, over the cable only |
 | Key lost, no application | **physical access only** |
-| All six slots used | the last key keeps working, and it can be cleared; a new one needs a UICR erase over SWD |
-| Protection no longer wanted | `set gdfu.key none` over the mesh, then "forget key" in the app |
+| Slots 1 to 3 used, node not cable-locked | the last key keeps working, and it can be cleared; a new key needs the cable |
+| Admin password leaked, key set over a cable | the key cannot be changed or cleared by radio; change the password |
+| Slot 6 used | the last key keeps working, and it can be cleared; a new key needs a UICR erase over SWD |
+| Protection no longer wanted | `set gdfu.key none` over the mesh (over the cable on a cable-locked node), then "forget key" in the app |
 
 ## Compatibility
 

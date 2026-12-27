@@ -116,7 +116,7 @@ Released proxies ignore bytes after the ones they know. A target without a key s
 ## Session
 
 1. The target makes a random 16-byte challenge when it enters radio DFU, a new one on every return to advertising, and a new one after every 60 s of advertising (`GDFU_CHALLENGE_LIFETIME_MS`). It accepts only the current challenge. The challenge never changes while a session is open.
-2. The app selects the target and reads its challenge and fingerprint from the proxy. If the fingerprint does not match the stored key, it stops and reports "wrong key".
+2. The app selects the target and reads its challenge and fingerprint from the proxy. If the fingerprint is all zeros, it stops and reports that the key storage on the node is damaged. If the fingerprint is another value that does not match the stored key, it stops and reports "wrong key".
 3. The app picks a nonce, derives the session keys, seals the image and writes `START_DFU` with the 36-byte payload.
 4. The target derives the same keys and checks the tag **before** it resets the DFU core, erases flash, changes session state or disables the 10-minute return to the application.
 5. The proxy sets TX power and the fast link as today. The app then streams sealed chunks and sends `FINISH_DFU`.
@@ -191,7 +191,7 @@ Both proxies get the same BLE addition. Nothing else in their radio code changes
 - **Key store.** Keys are stored per target ID. The Android and iOS apps use the system keystore. A browser has no equivalent, so the web app must warn that anyone with access to the browser profile can read the keys.
 - **Backup.** Export and import of keys as a file. The app MUST NOT show the mesh command until the backup is saved.
 - **AES.** Plain TypeScript AES-128, checked against the vectors below. `crypto.subtle` has no CMAC and depends on a secure context, which is not confirmed for the iOS web view. Keys and nonces come from `crypto.getRandomValues`.
-- **Target status.** The list shows `no key`, `protected`, `key missing` or `wrong key`.
+- **Target status.** The list shows `no key`, `protected`, `key missing`, `wrong key` or `key storage damaged`. The last one is for a fingerprint of all zeros: the node has no valid key slot and refuses each radio update until a key is set again or the slots are cleared.
 - **Error text** for `NACK` 16 in `ERROR_TEXT` and the `dfuErr` translations.
 
 ## Key storage on the target

@@ -85,7 +85,7 @@
 #define UF2_INDEX_URL      "https://www.seeedstudio.com/"
 
 //--------------------------------------------------------------------+
-// Radio (SX1262) GFSK DFU configuration, pins from the MeshCore variant, not hardware-validated
+// Radio (SX1262) GFSK DFU configuration, pins from the MeshCore variant
 // Seeed Wio-SX1262 module: RXEN only (no TXEN), DIO2 RF switch, DIO3 TCXO 1.8 V
 //--------------------------------------------------------------------+
 #define SX1262_SPI_INSTANCE   2

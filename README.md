@@ -158,7 +158,7 @@ This bootloader is for option B, the personal radio that sends updates to other 
 | Heltec T114 | SX1262 | `heltec_t114_companion-<version>` | Hardware-tested |
 | Seeed Wio Tracker L1 | SX1262 | `wio_tracker_l1_companion-<version>` | Hardware-tested |
 | RAKwireless RAK3401 1W | SX1262 | `wiscore_rak3401_companion-<version>` | Hardware-tested at 868 MHz; no DFU button |
-| Seeed SenseCAP T1000-E | LR1110 | `t1000_e_companion-<version>` | Hardware-tested at 868 MHz; no 433 MHz |
+| Seeed SenseCAP T1000-E | LR1110 | `t1000_e_companion-<version>` | Hardware-tested at 868 and 915 MHz; no 433 MHz |
 
 1. Back up the personal radio's firmware and configuration.
 2. Connect it by USB and open the [meshcore.pt bootloader flasher](https://www.meshcore.pt/en/tools/bootloader).

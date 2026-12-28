@@ -206,8 +206,10 @@ int main(void)
   assert(gdfu_radio_recv(buf, sizeof(buf), &len, 10u) == 0);
   assert(len == 5 && memcmp(buf, "GDFU!", 5) == 0);
   assert(count_cmd(SX_SET_RX) == 1 && s_log[s_log_count - 1][0] == SX_SET_RX); // only after the frame
-  // A radio that stopped (standby), lost its configuration, or does not answer
-  // is found at the end of the window, and the next receive starts it again.
+  // A radio that stopped (standby), lost its configuration (chip reset), or does
+  // not answer is found at the end of the window. It is configured again there
+  // with the TX power of the session (issue #87), and the next receive starts it.
+  assert(gdfu_radio_set_tx_power(22u) == 0);
   static const struct { uint8_t status, gain; int read_rc; } fault[] = {
     { 0xA2, 0x96, 0 }, { 0xD2, 0x94, 0 }, { 0xD2, 0x96, -1 },
   };
@@ -217,7 +219,11 @@ int main(void)
     s_status = fault[i].status;
     s_rx_gain = fault[i].gain;
     s_read_rc = fault[i].read_rc;
+    reset_log();
     assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1);
+    assert(count_cmd(SX_SET_RF_FREQUENCY) == 1 && count_cmd(SX_SET_DIO3_AS_TCXO) == 1);
+    txp = find_cmd(SX_SET_TX_PARAMS);
+    assert(txp != NULL && txp[1] == 22u);
     s_status = 0xD2;
     s_rx_gain = 0x96;
     s_read_rc = 0;

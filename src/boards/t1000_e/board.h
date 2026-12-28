@@ -32,7 +32,7 @@
  *------------------------------------------------------------------*/
 #define LEDS_NUMBER           1
 #define LED_PRIMARY_PIN       _PINNUM(0, 24)  // Green
-#define LED_STATE_ON          0
+#define LED_STATE_ON          1
 
 /*------------------------------------------------------------------*/
 /* BUTTON
@@ -40,7 +40,9 @@
 #define BUTTONS_NUMBER        2
 #define BUTTON_1              _PINNUM(0, 6)  // Primary Button
 #define BUTTON_2              _PINNUM(0, 18) // unusable: RESET
-#define BUTTON_PULL           NRF_GPIO_PIN_PULLUP
+#define BUTTON_FRESET         BUTTON_1
+#define BUTTON_DFU_HOLD_MS    3000 // also the power button: a short press starts the app
+#define BUTTON_PULL           NRF_GPIO_PIN_PULLDOWN // active high
 
 //--------------------------------------------------------------------+
 // BLE OTA
@@ -63,5 +65,18 @@
 #define UF2_BOARD_ID            "nRF52840-T1000-E-v1"
 #define UF2_INDEX_URL           "https://www.seeedstudio.com/SenseCAP-Card-Tracker-T1000-E-for-Meshtastic-p-5913.html"
 
+
+//--------------------------------------------------------------------+
+// Radio (LR1110) GFSK DFU configuration, pins from the MeshCore variant.
+// The radio port uses the SX1262_* names for every radio.
+//--------------------------------------------------------------------+
+#define SX1262_SPI_INSTANCE   2
+#define SX1262_CS_PIN         _PINNUM(0, 12)
+#define SX1262_RESET_PIN      _PINNUM(1, 10)
+#define SX1262_BUSY_PIN       _PINNUM(0, 7)
+#define SX1262_DIO1_PIN       _PINNUM(1, 1)
+#define SX1262_SCK_PIN        _PINNUM(0, 11)
+#define SX1262_MOSI_PIN       _PINNUM(1, 9)
+#define SX1262_MISO_PIN       _PINNUM(1, 8)
 
 #endif /* _T1000_E_H */

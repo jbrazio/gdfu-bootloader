@@ -75,7 +75,7 @@ For app controls and package requirements, see the [GDFU app guide](https://gith
 
 ## Bootloader functions
 
-GDFU Bootloader adds an SX1262 GFSK radio transport to an nRF52840 DFU bootloader. A target in DFU mode beacons over the radio and receives firmware from a GDFU proxy.
+GDFU Bootloader adds a GFSK radio transport for the SX1262 and LR1110 to an nRF52840 DFU bootloader. A target in DFU mode beacons over the radio and receives firmware from a GDFU proxy.
 
 It is a fork of [OTAFIX](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX) by [Huw Duddy, oltaco](https://github.com/oltaco), based on the [Adafruit nRF52 Bootloader](https://github.com/adafruit/Adafruit_nRF52_Bootloader) by Adafruit Industries. Imported from OTAFIX commit `3a75482e17680169edd86760d122a154b1620c4d`; see [IMPORT.md](IMPORT.md).
 
@@ -89,10 +89,10 @@ It is a fork of [OTAFIX](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTA
 
 ## Supported hardware
 
-- Hardware-tested with GFSK: `heltec_t114`, `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble`, `xiao_nrf52840_ble_sense`, `wio_tracker_l1`.
+- Hardware-tested with GFSK: `heltec_t114`, `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble`, `xiao_nrf52840_ble_sense`, `wio_tracker_l1`, `t1000_e`.
 - Other boards build stock BLE/USB DFU with `GFSK_DFU_REPEATER=0`; see [board definitions](src/boards/).
 
-GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. Optional `SX1262_RXEN_PIN`, `SX1262_POWER_EN_PIN` and `SX1262_PA_SUPPLY_EN_PIN` support board-specific radio front ends. A successful build does not confirm that the board has a radio or that DFU works on the hardware.
+GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. Optional `SX1262_RXEN_PIN`, `SX1262_POWER_EN_PIN` and `SX1262_PA_SUPPLY_EN_PIN` support board-specific radio front ends. The Seeed SenseCAP T1000-E has an LR1110 instead. It runs only the [Companion Bootloader](#companion-bootloader), on 868 and 915 MHz. A successful build does not confirm that the board has a radio or that DFU works on the hardware.
 
 ### Radio profiles
 
@@ -158,21 +158,22 @@ This bootloader is for option B, the personal radio that sends updates to other 
 | Heltec T114 | SX1262 | `heltec_t114_companion-<version>` | Hardware-tested |
 | Seeed Wio Tracker L1 | SX1262 | `wio_tracker_l1_companion-<version>` | Hardware-tested |
 | RAKwireless RAK3401 1W | SX1262 | `wiscore_rak3401_companion-<version>` | Hardware-tested at 868 MHz; no DFU button |
+| Seeed SenseCAP T1000-E | LR1110 | `t1000_e_companion-<version>` | Hardware-tested at 868 and 915 MHz; no 433 MHz |
 
 1. Back up the personal radio's firmware and configuration.
 2. Connect it by USB and open the [meshcore.pt bootloader flasher](https://www.meshcore.pt/en/tools/bootloader).
 3. Select the exact board and its GDFU Companion Bootloader. If a matching image or USB installation method is not available, use [Build and flash](#build-and-flash). Do not use a target `repeater` image for this role.
 4. Follow the installation prompts. Restore compatible radio firmware if installation erased it.
-5. Hold the DFU button while resetting to start companion DFU mode. On a RAK3401 1W, send `start ota` to its ZephCore firmware, over USB or from the app's command line. MeshCore companion firmware does not have this command. Connect from GDFU and choose the target's radio profile.
+5. Hold the DFU button while resetting to start companion DFU mode. On a T1000-E, turn the device off, then press its button to turn it on and keep holding it for 3 seconds. A short press starts the installed firmware. On a RAK3401 1W, send `start ota` to its ZephCore firmware, over USB or from the app's command line. MeshCore companion firmware does not have this command. Connect from GDFU and choose the target's radio profile.
 6. Reset normally to return to the installed radio firmware, or use the app's Return to firmware button (`REBOOT_TO_APP`, command `6`) while no update is running.
 
 For source builds, `GFSK_DFU_COMPANION=1` selects the Companion Bootloader instead of the target bootloader. Do not combine it with `GFSK_DFU_REPEATER=1`.
 
 The Bluetooth name is `GDFU 0x` followed by the last 7 hex digits of the BLE address. For example, `F0:0D:CA:FE:BE:EF` gives `GDFU 0xAFEBEEF`. It uses the same [core BLE service as the ESP32 proxy](https://github.com/jbrazio/gdfu-proxy/blob/dev/README.md#ble-interface), without file storage. Boards with a screen show the companion state, selected target, frequency, queue depth and update progress.
 
-One `<board>_companion-<version>` image covers the 433, 868 and 915 MHz profiles. The app selects the profile and TX power. The radio hardware and antenna must support the band you choose.
+One `<board>_companion-<version>` image covers the 433, 868 and 915 MHz profiles. The app selects the profile and TX power. The radio hardware and antenna must support the band you choose. The T1000-E starts at 868 MHz and refuses the 433 MHz profile.
 
-The TX power in the app is the SX1262 output. On a board with an external power amplifier, such as the RAK3401 1W, the amplifier adds gain, so the power at the antenna is higher. Take this into account for local power limits.
+The TX power in the app is the radio chip output. On a board with an external power amplifier, such as the RAK3401 1W, the amplifier adds gain, so the power at the antenna is higher. Take this into account for local power limits.
 
 Boards without a user button (`BOARD_NO_DFU_BUTTON`, e.g. `wiscore_rak3401`) never read a pin at reset. Their Companion Bootloader starts only when the firmware asks for OTA DFU through `GPREGRET`, or when no valid firmware is installed.
 

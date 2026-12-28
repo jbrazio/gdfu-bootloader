@@ -222,6 +222,20 @@ class BootloaderMakeTests(unittest.TestCase):
                 for pin in SX1262_PINS:
                     self.assertRegex(header, rf"#define\s+SX1262_{pin}\s")
 
+    def test_t1000_e_builds_only_the_companion_with_lr1110_driver(self) -> None:
+        output = self.make_dry_run("GFSK_DFU_COMPANION=1", board="t1000_e")
+        self.assertIn("gdfu_radio_hal_lr1110.c", output)
+        self.assertNotIn("gdfu_radio_hal.c", output)
+        self.assertIn("-DGDFU_PROFILE_MIN=2", output)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.make_dry_run("GFSK_DFU_REPEATER=1", board="t1000_e")
+
+    def test_t1000_e_power_button_needs_a_hold_to_enter_dfu(self) -> None:
+        """Catches a normal power-on with the button starting the bootloader instead of the application."""
+        src = Path(__file__).parents[1] / "src"
+        self.assertRegex((src / "boards/t1000_e/board.h").read_text(), r"#define\s+BUTTON_DFU_HOLD_MS\s+3000\b")
+        self.assertIn("dfu_start = dfu_start || dfu_button_requested();", (src / "main.c").read_text())
+
     def test_cmake_boards_with_gfsk_option_use_exact_value(self) -> None:
         boards = Path(__file__).parents[1] / "src/boards"
         for board in GFSK_BOARDS:

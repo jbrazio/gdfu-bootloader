@@ -4,7 +4,7 @@ Implementation boundary of the GFSK DFU bootloader on the target. Wire framing a
 
 ## Target and scope
 
-- Board: Heltec T114 (nRF52840 with SX1262), `BOARD=heltec_t114`. `GFSK_DFU_REPEATER=1` compiles GFSK/USB; unset or `GFSK_DFU_REPEATER=0` compiles stock OTAFIX BLE/USB DFU. `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble`, `xiao_nrf52840_ble_sense` and `wio_tracker_l1` also define `SX1262_*` pins (from MeshCore variants) and build GFSK. All these boards are hardware-tested with GFSK. Other OTAFIX boards build stock BLE/USB only. Board notes: root README's supported-boards table. Optional `SX1262_RXEN_PIN` (high for RX, low for TX/sleep), `SX1262_POWER_EN_PIN` (high before reset) and `SX1262_PA_SUPPLY_EN_PIN` (external PA supply, high before reset) cover non-T114 front ends; T114 defines none of them.
+- Board: Heltec T114 (nRF52840 with SX1262), `BOARD=heltec_t114`. `GFSK_DFU_REPEATER=1` compiles GFSK/USB; unset or `GFSK_DFU_REPEATER=0` compiles stock OTAFIX BLE/USB DFU. `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble`, `xiao_nrf52840_ble_sense` and `wio_tracker_l1` also define `SX1262_*` pins (from MeshCore variants) and build GFSK. All these boards are hardware-tested with GFSK. Other OTAFIX boards build stock BLE/USB only. Board notes: root README's supported-boards table. Optional `SX1262_RXEN_PIN` (high for RX, low for TX/sleep), `SX1262_POWER_EN_PIN` (high before reset) and `SX1262_PA_SUPPLY_EN_PIN` (external PA supply, high before reset) cover non-T114 front ends; T114 defines none of them. `t1000_e` has an LR1110: its `board.mk` selects `gdfu_radio_hal_lr1110.c` with `GDFU_RADIO_HAL` and sets `GDFU_PROFILE_MIN=2`, so it accepts the 868 and 915 MHz profiles only. It builds the Companion Bootloader, not a repeater. The port still reads its pins from the `SX1262_*` names.
 - Application images, or SoftDevice and/or bootloader images (never both kinds in one session). An application session never writes the SoftDevice, bootloader, bootloader config, MBR parameters, bootloader settings, or application-data pages. A SoftDevice/bootloader session stages the image in bank 0 (erasing the application) and the MBR installs it after reboot, as with stock serial DFU.
 - A received bootloader must contain the marker `GDFU-RF:b<GDFU_BOARD_ID>:p<GDFU_PROFILE>` of the running build. Only GFSK builds link the transport that carries it, so a stock BLE bootloader, another board or the other RF profile is NACKed 15 at `FINISH` and nothing is activated, unless `FINISH` carries the force bit for a deliberate downgrade.
 - Single bank: the new image overwrites the running application in place. An interrupted update leaves no valid application; there is no rollback. Recovery is a fresh update from byte zero.
@@ -62,7 +62,7 @@ Application start is `CODE_REGION_1_START`, i.e. the installed SoftDevice end re
 | Range | Content |
 |---|---|
 | `0x00000000–0x00001000` | MBR |
-| `0x00001000–0x00026000` | SoftDevice (s140 6.1.1; 7.3.0 on XIAO, XIAO Sense and P1 ends at `0x00027000`) |
+| `0x00001000–0x00026000` | SoftDevice (s140 6.1.1; 7.3.0 on XIAO, XIAO Sense, P1, Wio Tracker L1 and T1000-E ends at `0x00027000`) |
 | `0x00026000–0x000EA000` | Application |
 | `0x000EA000–0x000F4000` | Application data (reserved by DFU: `0xA000`) |
 | `0x000F4000–0x000FD800` | Bootloader |
@@ -91,7 +91,7 @@ Needs `gcc-arm-none-eabi`. Outputs under `_build/build-heltec_t114-profile<N>/`:
 
 ## Source and test ownership
 
-- `src/radio/`: `dfu_transport_radio.c` (GDFU transport), `gdfu_frame.c` (codec), `gdfu_state.c` (session rules), `gdfu_radio_hal.c` (SX1262 SPI driver), `gdfu_config.h` (profile and timing constants).
+- `src/radio/`: `dfu_transport_radio.c` (GDFU transport), `gdfu_frame.c` (codec), `gdfu_state.c` (session rules), `gdfu_radio_hal.c` (SX1262 SPI driver), `gdfu_radio_hal_lr1110.c` (LR1110 SPI driver), `gdfu_config.h` (profile and timing constants).
 - `lib/sdk11/components/libraries/bootloader_dfu/`: SDK11 DFU core — `dfu_single_bank.c` (size checks, up-front erase), `dfu_types.h` (region constants).
 - `src/dfu_init.c`: init-packet validation and CRC16 postvalidation.
 - Host tests (`python3 -m unittest discover -s tests -p 'test_*.py'`): `test_protocol.py` and `test_fault_injection.py` (reference codec in `tests/protocol.py` against `tests/test-vectors.json`), `test_bootloader_state.py` (profile/session guards, C codec against the canonical vectors through the generated `tests/gdfu_test_vectors.h`), `test_bootloader_make.py`, `test_radio_source.py`, `test_protocol_coverage.py`. C unit tests: `tests/*.c`.

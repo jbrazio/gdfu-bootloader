@@ -1207,6 +1207,18 @@ static void test_auth_nack_to_start_is_reported(void)
 
 int main(void)
 {
+#if GDFU_PROFILE_MIN == 2
+  // A board without 433 MHz starts on 868 MHz and keeps its radio when the app asks for 433.
+  uint8_t const p433 = 1u;
+  uint8_t cfg[18];
+  gdfu_proxy_start();
+  gdfu_proxy_write(GDFU_CHAR_RADIO_CONFIG, &p433, 1);
+  assert(s_profile == 2u && s_configure_calls == 1);
+  assert(gdfu_proxy_read(GDFU_CHAR_RADIO_CONFIG, cfg, sizeof(cfg)) == 18 && cfg[0] == 2u);
+  assert(gdfu_proxy_read(GDFU_CHAR_VERSION_CAPS, cfg, sizeof(cfg)) == 8 && cfg[5] == 0x06); // profiles mask
+  puts("gdfu_proxy 868/915 board ok");
+  return 0;
+#endif
   test_reads_match_contract();
   test_discovery_entries_and_ttl();
   test_rejected_inputs_change_nothing();

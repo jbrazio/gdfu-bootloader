@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Added
 
+- Seeed SenseCAP T1000-E (`t1000_e`) now runs the Companion Bootloader, image `t1000_e_companion-<version>`. It is the first supported board with an LR1110 radio. It starts at 868 MHz, also supports 915 MHz, and refuses the 433 MHz profile. To enter it, turn the device off, then on, and hold the button for 3 seconds. Full radio updates at 868 and 915 MHz passed on hardware.
 - RAKwireless RAK3401 1W (`wiscore_rak3401`) runs the Companion Bootloader, image `wiscore_rak3401_companion-<version>`. The board has no user button, so the Companion Bootloader starts when the installed firmware requests it (ZephCore `start ota`) or when no valid firmware is installed. A plain reset runs the installed firmware. Entry, return and full updates of a RAK4631 at 868 MHz tested on hardware.
 - Authenticated and encrypted radio updates. A repeater that holds a 16-byte device key accepts an update only from an app with the same key, and refuses every other `START` with NACK 16 before it erases anything. The proxy only relays, so it never sees the key or the firmware. A repeater without a key works as before, with every released app and proxy. The Companion Bootloader passes the repeater's challenge to the app, which needs it for these updates, and marks protected repeaters in the target list. MeshCore and ZephCore cannot set the key yet. See [authenticated transfer](docs/PROTOCOL_AUTH.md).
 - The USB product name now includes the bootloader version, for example `HT-n5262 gdfu-2026.12.4`. You can read the version with `lsusb` or in the browser's port list, also when the board shows no UF2 drive. On Linux, the bootloader's `/dev/serial/by-id/` path now changes with each version, so scripts should match the serial number instead.
@@ -23,6 +24,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Fixed
 
+- The repeater bootloader no longer hangs when USB DFU times out before a transfer starts. Before, the board stayed visible on USB but answered nothing until a hardware reset.
 - RAK3401 1W: the repeater and companion bootloaders now switch on the 5 V supply of the external power amplifier before they use the radio. Before, nothing in the bootloader switched this supply on. They also no longer read the unconnected button pin at reset.
 - Fast link updates could be very slow on some boards, because the repeater missed many frames that follow each other closely. On one Heltec T114 an update of a 445 KB image took more than 10 minutes and now takes less than 2. The repeater needs the new bootloader; a proxy update is not necessary.
 - A repeater in update mode now recovers when its radio chip resets. Before, it stayed silent until someone reset the board, so a node without firmware could no longer be repaired over radio. It now configures the radio again within about 5 s, and an update in progress continues.

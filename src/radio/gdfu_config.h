@@ -78,6 +78,11 @@ typedef enum
   GDFU_PROFILE_915 = GDFU_PROFILE_ID_915,
 } gdfu_profile_id_t;
 
+// Lowest band the board's radio hardware supports; set per board in board.mk.
+#ifndef GDFU_PROFILE_MIN
+#define GDFU_PROFILE_MIN GDFU_PROFILE_ID_433
+#endif
+
 #ifndef GDFU_PROFILE
 #define GDFU_PROFILE GDFU_PROFILE_ID_433
 #endif

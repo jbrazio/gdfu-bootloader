@@ -8,7 +8,7 @@ static const uint32_t s_frequency_hz[] = {
 
 bool gdfu_profile_valid(uint8_t profile)
 {
-  return profile >= GDFU_PROFILE_ID_433 && profile <= GDFU_PROFILE_ID_915;
+  return profile >= GDFU_PROFILE_MIN && profile <= GDFU_PROFILE_ID_915;
 }
 
 uint32_t gdfu_profile_frequency_hz(uint8_t profile)

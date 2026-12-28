@@ -181,7 +181,7 @@ C_SRC += src/boards/boards.c
 ifeq ($(GFSK_DFU),1)
 C_SRC += src/radio/gdfu_frame.c \
          src/radio/gdfu_radio_profile.c \
-         src/radio/gdfu_radio_hal.c \
+         src/radio/$(or $(GDFU_RADIO_HAL),gdfu_radio_hal).c \
          src/radio/gdfu_radio_port_nrf.c \
          $(NRFX_PATH)/drivers/src/nrfx_spim.c
 endif

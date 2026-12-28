@@ -69,7 +69,7 @@
 #define UF2_INDEX_URL         "https://store.rakwireless.com/collections/wisblock-core"
 
 //--------------------------------------------------------------------+
-// Radio (SX1262) GFSK DFU configuration (not hardware-validated)
+// Radio (SX1262) GFSK DFU configuration
 // SKY66122 FEM enable; P0.09/P0.10 are NFC pins, UICR NFCPINS must already be cleared
 //--------------------------------------------------------------------+
 #define SX1262_SPI_INSTANCE   2

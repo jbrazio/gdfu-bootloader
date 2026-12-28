@@ -68,7 +68,7 @@ Each repository runs its own CI. Here: `python3 -m unittest discover -s tests -p
 
 ## Security boundary
 
-BLE and RF are unauthenticated. CRC32, CRC16, target IDs and session IDs provide integrity and isolation only. They are not sender authentication and do not establish firmware origin.
+Without a device key on the target, BLE and RF are unauthenticated. CRC32, CRC16, target IDs and session IDs provide integrity and isolation only. They are not sender authentication and do not establish firmware origin.
 
 ## Evidence and scope limits
 
@@ -76,4 +76,4 @@ BLE and RF are unauthenticated. CRC32, CRC16, target IDs and session IDs provide
 - After a SoftDevice/bootloader update the target has no application and stays in GFSK DFU until one is flashed.
 - 433.175 MHz is live-validated. 864.100 MHz builds and is selectable but lacks equivalent end-to-end or regulatory evidence.
 - Not externally validated: multiple nearby targets, Android handset, RF/regulatory measurement.
-- No sender authentication, encryption or rollback protection.
+- No sender authentication or encryption unless the target has a device key ([authenticated transfer](PROTOCOL_AUTH.md)). No rollback protection in either case.

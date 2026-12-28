@@ -157,7 +157,7 @@ char const* string_desc_arr [] =
 {
   (const char[]) { 0x09, 0x04 }, // 0: is supported language is English (0x0409)
   BLEDIS_MANUFACTURER,           // 1: Manufacturer
-  BLEDIS_MODEL,                  // 2: Product
+  BLEDIS_MODEL " " UF2_VERSION_BASE, // 2: Product and bootloader version
   desc_str_serial,               // 3: Serials, should use chip ID
   "nRF Serial",                  // 4: CDC Interface
   "nRF UF2",                     // 5: MSC Interface
@@ -187,7 +187,7 @@ uint16_t const* tud_descriptor_string_cb(uint8_t index, uint16_t langid)
 
     // Cap at max char
     chr_count = strlen(str);
-    if ( chr_count > 31 ) chr_count = 31;
+    if ( chr_count > 64 ) chr_count = 64; // _desc_str size, without the header
 
     for(uint8_t i=0; i<chr_count; i++)
     {

@@ -187,9 +187,11 @@ static void mbr_init_sd(void) {
 //--------------------------------------------------------------------+
 //
 //--------------------------------------------------------------------+
-#if defined(GFSK_DFU_COMPANION) && (GFSK_DFU_COMPANION == 1)
-// Without ghostfat's INFO_UF2.TXT, keep the marker that applications (MeshCore
-// getBootloaderVersion) scan flash for to report the bootloader version.
+#ifdef NRF52840_XXAA
+// Released applications (MeshCore, ZephCore getBootloaderVersion) find the
+// bootloader version by scanning 0xFB000-0xFE000 for this text. The linker
+// script puts it after the CF2 config, so the code size cannot move it out.
+__attribute__((used, section(".bootloaderVersion")))
 const char uf2_version_marker[] = "UF2 Bootloader " UF2_VERSION_BASE "\r\n";
 #endif
 
@@ -424,7 +426,7 @@ static uint32_t ble_stack_init(void) {
   ble_cfg_t blecfg;
 #if defined(GFSK_DFU_COMPANION) && (GFSK_DFU_COMPANION == 1)
   varclr(&blecfg);
-  blecfg.common_cfg.vs_uuid_cfg.vs_uuid_count = 9;
+  blecfg.common_cfg.vs_uuid_cfg.vs_uuid_count = 10;
   APP_ERROR_CHECK(sd_ble_cfg_set(BLE_COMMON_CFG_VS_UUID, &blecfg, ram_start));
 #endif
 

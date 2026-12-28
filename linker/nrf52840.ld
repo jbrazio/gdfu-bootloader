@@ -55,7 +55,9 @@ SECTIONS
   .bootloaderConfig :
   {
     KEEP(*(.bootloaderConfig))
+    KEEP(*(.bootloaderVersion))
   } > BOOTLOADER_CONFIG
+  ASSERT(uf2_version_marker >= 0xFB000 && uf2_version_marker < 0xFE000, "applications cannot find the bootloader version")
 
   /* Place the bootloader settings page in flash. */
   .bootloaderSettings(NOLOAD) :

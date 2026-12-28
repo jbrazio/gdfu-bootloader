@@ -66,7 +66,7 @@
 #define UF2_INDEX_URL         "https://store.rakwireless.com/collections/wisblock-core"
 
 //--------------------------------------------------------------------+
-// Radio (SX1262) GFSK DFU configuration (not hardware-validated)
+// Radio (SX1262) GFSK DFU configuration
 // SX1262 module power enable (SX126X_POWER_EN)
 //--------------------------------------------------------------------+
 #define SX1262_SPI_INSTANCE   2

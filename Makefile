@@ -186,7 +186,9 @@ C_SRC += src/radio/gdfu_frame.c \
          $(NRFX_PATH)/drivers/src/nrfx_spim.c
 endif
 ifeq ($(GFSK_DFU_REPEATER),1)
-C_SRC += src/radio/gdfu_state.c \
+C_SRC += src/radio/gdfu_auth.c \
+         src/radio/gdfu_auth_port_nrf.c \
+         src/radio/gdfu_state.c \
          src/radio/dfu_transport_radio.c
 endif
 ifeq ($(GFSK_DFU_COMPANION),1)
@@ -260,7 +262,6 @@ C_SRC += \
 # The Companion Bootloader image has no room for the UF2 drive; USB serial DFU stays.
 ifeq ($(GFSK_DFU_COMPANION),1)
 CFLAGS += -DUSB_MSC_UF2=0
-LDFLAGS += -Wl,--undefined=uf2_version_marker
 else
 C_SRC += \
 	src/usb/msc_uf2.c \

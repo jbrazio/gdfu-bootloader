@@ -114,9 +114,16 @@ int gdfu_port_init(void)
 {
   if (!s_spi_inited)
   {
+#ifdef SX1262_PA_SUPPLY_EN_PIN
+    // External PA supply: on before the front end, settles in the delay below.
+    nrf_gpio_cfg_output(SX1262_PA_SUPPLY_EN_PIN);
+    nrf_gpio_pin_set(SX1262_PA_SUPPLY_EN_PIN);
+#endif
 #ifdef SX1262_POWER_EN_PIN
     nrf_gpio_cfg_output(SX1262_POWER_EN_PIN);
     nrf_gpio_pin_set(SX1262_POWER_EN_PIN);
+#endif
+#if defined(SX1262_PA_SUPPLY_EN_PIN) || defined(SX1262_POWER_EN_PIN)
     nrf_delay_ms(10);
 #endif
 #ifdef SX1262_RXEN_PIN

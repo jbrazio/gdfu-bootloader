@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Added
 
+- RAKwireless RAK3401 1W (`wiscore_rak3401`) runs the Companion Bootloader, image `wiscore_rak3401_companion-<version>`. The board has no user button, so the Companion Bootloader starts when the installed firmware requests it (ZephCore `start ota`) or when no valid firmware is installed. A plain reset runs the installed firmware. Entry, return and full updates of a RAK4631 at 868 MHz tested on hardware.
 - Authenticated and encrypted radio updates. A repeater that holds a 16-byte device key accepts an update only from an app with the same key, and refuses every other `START` with NACK 16 before it erases anything. The proxy only relays, so it never sees the key or the firmware. A repeater without a key works as before, with every released app and proxy. The Companion Bootloader passes the repeater's challenge to the app, which needs it for these updates, and marks protected repeaters in the target list. MeshCore and ZephCore cannot set the key yet. See [authenticated transfer](docs/PROTOCOL_AUTH.md).
 - The USB product name now includes the bootloader version, for example `HT-n5262 gdfu-2026.12.4`. You can read the version with `lsusb` or in the browser's port list, also when the board shows no UF2 drive. On Linux, the bootloader's `/dev/serial/by-id/` path now changes with each version, so scripts should match the serial number instead.
 - Seeed Wio Tracker L1 (`wio_tracker_l1`) now also builds the repeater bootloader for the 433, 868 and 915 MHz bands, image `wio_tracker_l1_repeater-<version>_<band>`.
@@ -20,6 +21,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Fixed
 
+- RAK3401 1W: the repeater and companion bootloaders now switch on the 5 V supply of the external power amplifier before they use the radio. Before, nothing in the bootloader switched this supply on. They also no longer read the unconnected button pin at reset.
 - Fast link updates could be very slow on some boards, because the repeater missed many frames that follow each other closely. On one Heltec T114 an update of a 445 KB image took more than 10 minutes and now takes less than 2. The repeater needs the new bootloader; a proxy update is not necessary.
 - Updates through ESP32 proxies up to 2026.12.3 could pause for 6 s, and the 2026.12.78 app then stopped with "RF transfer stalled" after the firmware was already erased. The repeater missed a resent frame that arrived just as it restarted its receiver, which it did every 2 s. It now keeps listening.
 - A repeater no longer ends an update before the 30 s session timeout when it hears other radio traffic. Before, 15 frames in a row from other devices or reception errors ended the session, for example during a pause in the transfer, and the update had to start again after the firmware was already erased.

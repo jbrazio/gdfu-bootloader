@@ -20,6 +20,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Fixed
 
+- Fast link updates could be very slow on some boards, because the repeater missed many frames that follow each other closely. On one Heltec T114 an update of a 445 KB image took more than 10 minutes and now takes less than 2. The repeater needs the new bootloader; a proxy update is not necessary.
 - A repeater no longer ends an update before the 30 s session timeout when it hears other radio traffic. Before, 15 frames in a row from other devices or reception errors ended the session, for example during a pause in the transfer, and the update had to start again after the firmware was already erased.
 - Firmware can read the bootloader version again on the Pro Micro, SenseCAP Solar, RAK and XIAO boards. In 2026.12.4-rc4, `get bootloader.ver` returned `unknown` on these boards, and `start ota` treated GDFU as a stock BLE bootloader.
 - A repeater waiting for an update now sends its beacon only every 5 s. Before, it also sent one after every radio frame it heard, which could block the replies of another repeater being updated nearby.

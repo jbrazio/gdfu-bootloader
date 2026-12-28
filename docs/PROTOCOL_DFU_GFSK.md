@@ -161,7 +161,7 @@ Every radio that supports the fast link keeps its TCXO running in every state ex
 ### Windowed `DATA`
 
 - The proxy sets header flag `MORE` on every `DATA` frame of a burst except the last. Sequence numbers rise by one per frame. A burst never crosses the end of the queued data, and the init packet (offset 0) always goes alone.
-- The target keeps its receiver running between frames. It writes each in-order frame and stays silent while `MORE` is set. It answers the frame without `MORE` with an `ACK` that echoes that frame's sequence and carries its confirmed offset.
+- The target restarts its receiver as soon as it has read a frame, because an SX1262 left in continuous reception often misses a frame that starts about 1 ms after the last one. It writes each in-order frame and stays silent while `MORE` is set. It answers the frame without `MORE` with an `ACK` that echoes that frame's sequence and carries its confirmed offset.
 - The target drops a frame that arrives out of order, because an earlier one was lost, and writes nothing. If that frame lacks `MORE`, the `ACK` reports the confirmed offset and the proxy goes back to it.
 - If no `ACK` comes within 100 ms, the proxy resends the burst's last frame alone, with the same sequence and offset. The target `ACK`s it with its confirmed offset, whether it is a duplicate, the missing frame, or out of order.
 - If a frame with `MORE` fails in flash, the target writes nothing more from that burst and keeps the error. It answers the frame without `MORE`, or the proxy's lone resend of it, with `NACK` 11 and then recovers. The proxy sees the flash error, not a later session error.

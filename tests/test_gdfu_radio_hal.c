@@ -195,14 +195,39 @@ int main(void)
   // The next receive continues that RX: a restart at its start could cut off a
   // frame that is already arriving.
   s_dio1 = false;
+  s_status = 0xD2; // RX
+  s_rx_gain = 0x96;
   reset_log();
   assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1);
-  assert(count_cmd(SX_SET_RX) == 0);
-  // That receive timed out, which stops RX; the next receive starts it again.
-  assert(count_cmd(SX_SET_STANDBY) == 1);
-  reset_log();
-  assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1);
-  assert(count_cmd(SX_SET_RX) == 1);
+  assert(s_log_count == 0);
+  // Issue #84: the end of a receive window does not touch the receiver either,
+  // so a frame that arrives across it is read by the next receive.
+  s_dio1 = true;
+  assert(gdfu_radio_recv(buf, sizeof(buf), &len, 10u) == 0);
+  assert(len == 5 && memcmp(buf, "GDFU!", 5) == 0);
+  assert(count_cmd(SX_SET_RX) == 1 && s_log[s_log_count - 1][0] == SX_SET_RX); // only after the frame
+  // A radio that stopped (standby), lost its configuration, or does not answer
+  // is found at the end of the window, and the next receive starts it again.
+  static const struct { uint8_t status, gain; int read_rc; } fault[] = {
+    { 0xA2, 0x96, 0 }, { 0xD2, 0x94, 0 }, { 0xD2, 0x96, -1 },
+  };
+  s_dio1 = false;
+  for (size_t i = 0; i < sizeof(fault) / sizeof(fault[0]); ++i)
+  {
+    s_status = fault[i].status;
+    s_rx_gain = fault[i].gain;
+    s_read_rc = fault[i].read_rc;
+    assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1);
+    s_status = 0xD2;
+    s_rx_gain = 0x96;
+    s_read_rc = 0;
+    reset_log();
+    assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1);
+    assert(count_cmd(SX_SET_RX) == 1);
+    reset_log();
+    assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1);
+    assert(s_log_count == 0); // healthy again: it keeps listening
+  }
   // A restart that fails does not lose the frame; the next receive starts RX.
   s_dio1 = true;
   assert(gdfu_radio_recv(buf, sizeof(buf), &len, 10u) == 0);

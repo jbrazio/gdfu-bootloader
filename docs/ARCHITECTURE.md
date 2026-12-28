@@ -49,7 +49,7 @@ Timeouts: DATA ACK 100 ms per attempt on the proxy, up to 40 total transmissions
 | `0x000FE000–0x000FF000` | MBR parameters |
 | `0x000FF000–0x00100000` | Bootloader settings |
 
-Addresses are for s140 6.1.1 (T114). The application starts at the installed SoftDevice end, read at runtime (`CODE_REGION_1_START`); on s140 7.3.0 boards (XIAO, XIAO Sense, P1) it is `0x00027000`.
+Addresses are for s140 6.1.1 (T114). The application starts at the installed SoftDevice end, read at runtime (`CODE_REGION_1_START`); on s140 7.3.0 boards (XIAO, XIAO Sense, P1, Wio Tracker L1, T1000-E) it is `0x00027000`.
 
 DFU writes the application starting at that address (`0x00026000` on T114). An application session never writes the SoftDevice or bootloader regions. A SoftDevice/bootloader session receives into the same bank 0 and erases the application. The MBR copies the new images into place after the reboot. A bootloader-only package (`_nosd.zip`) sent over USB serial DFU is the exception: with a valid application, the bootloader receives it in the free pages after the application, below `DFU_BL_STAGE_END` (`0xD0000` on nRF52840), and the MBR copies it into place. The application is kept. Radio DFU answers NACK 8 to a bootloader-only package before erasing, and erases the application for every package it accepts.
 

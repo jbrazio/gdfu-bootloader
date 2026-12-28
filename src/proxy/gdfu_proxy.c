@@ -33,7 +33,7 @@ typedef struct
 } chunk_t;
 
 static gdfu_proxy_state_t s_state;
-static uint8_t s_profile = GDFU_PROFILE_ID_433;
+static uint8_t s_profile = GDFU_PROFILE_MIN;
 static uint8_t s_tx_power = GDFU_DEFAULT_TX_POWER_DBM;
 static bool s_radio_ready;
 static bool s_rx_active;
@@ -660,7 +660,7 @@ void gdfu_proxy_start(void)
   s_done_cmd = 0;
   s_data_done_pending = false;
   s_tx_power = GDFU_DEFAULT_TX_POWER_DBM;
-  reinit_radio(GDFU_PROFILE_ID_433);
+  reinit_radio(GDFU_PROFILE_MIN);
 }
 
 void gdfu_proxy_poll(uint32_t now_ms)
@@ -912,7 +912,7 @@ size_t gdfu_proxy_read(uint16_t characteristic, uint8_t *out, size_t cap)
       out[2] = (uint8_t) b;
       out[3] = (uint8_t) c;
       out[4] = 0;
-      out[5] = 0x07; // profiles 1..3
+      out[5] = (uint8_t)(0x07u & (0x07u << (GDFU_PROFILE_MIN - 1u))); // profiles GDFU_PROFILE_MIN..3
       out[6] = 0;
       out[7] = GDFU_MAX_PAYLOAD;
       return 8;

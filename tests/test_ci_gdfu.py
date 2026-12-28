@@ -38,7 +38,8 @@ assert boards, "no GDFU boards selected"
 for board in boards:
     assert "#define SX1262_CS_PIN" in (root / "src/boards" / board / "board.h").read_text(), board
 assert 'args=("BOARD=$BOARD" "GFSK_DFU_REPEATER=1")' in workflow
-assert 'for profile in 1 2 3; do' in workflow
+assert 'profiles="1 2 3"' in workflow and 'for profile in $profiles; do' in workflow
+assert '''if grep -q 'GDFU_PROFILE_MIN=2' "src/boards/$BOARD/board.mk"; then profiles="2 3"; fi''' in workflow, "868/915-only boards must skip 433"
 assert 'if grep -qxE' in workflow and '-DGFSK_DFU_REPEATER=1' in workflow, "proxy-only boards must skip target builds"
 assert 'make "${args[@]}" "GDFU_PROFILE=$profile" all' in workflow
 assert 'make "${args[@]}" "GDFU_PROFILE=$profile" copy-artifact' in workflow
@@ -84,7 +85,7 @@ proxy_boards = sorted(
     for mk in (root / "src/boards").glob("*/board.mk")
     if re.search(r"^\s*GDFU_PROXY_BOARD\s*=\s*1\s*$", mk.read_text(), re.M)
 )
-assert proxy_boards == ["heltec_t114", "wio_tracker_l1", "wiscore_rak3401"], proxy_boards
+assert proxy_boards == ["heltec_t114", "t1000_e", "wio_tracker_l1", "wiscore_rak3401"], proxy_boards
 assert 'if grep -qxE' in workflow and 'GDFU_PROXY_BOARD' in workflow, "build job must detect proxy boards"
 assert 'pargs=("BOARD=$BOARD" "GFSK_DFU_COMPANION=1")' in workflow
 assert "GFSK_DFU_COMPANION=1" in (root / "tools/build_all.py").read_text()

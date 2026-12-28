@@ -83,7 +83,8 @@ if __name__ == '__main__':
     total_time = time.monotonic()
 
     targets = [(board, profile) for board in all_boards for profile in (1, 2, 3)
-               if re.search(TARGET_RE, Path("src/boards", board, "board.mk").read_text(), re.M)]
+               if re.search(TARGET_RE, Path("src/boards", board, "board.mk").read_text(), re.M)
+               and not (profile == 1 and "GDFU_PROFILE_MIN=2" in Path("src/boards", board, "board.mk").read_text())]
     # Same rule as the CI workflow: GDFU_PROXY_BOARD = 1 in board.mk.
     targets += [(board, None) for board in all_boards
                 if re.search(r"^\s*GDFU_PROXY_BOARD\s*=\s*1\s*$", Path("src/boards", board, "board.mk").read_text(), re.M)]

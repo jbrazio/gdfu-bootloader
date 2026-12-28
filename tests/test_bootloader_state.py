@@ -52,6 +52,13 @@ class BootloaderStateTests(unittest.TestCase):
             )
             subprocess.run([str(binary)], check=True)
 
+    def test_lr1110_radio_hal_against_fake_port(self) -> None:
+        """Catches the LR1110 driver drifting from the on-air format or recovery rules of the SX1262 driver."""
+        root = Path(__file__).parents[1]
+        radio = root / "src" / "radio"
+        self._run_c([root / "tests" / "test_gdfu_radio_hal_lr1110.c", radio / "gdfu_radio_hal_lr1110.c",
+                     radio / "gdfu_radio_profile.c"], "-DGDFU_PROFILE_MIN=2")
+
     def test_repeater_radio_hal_fixes_band_and_power_floor(self) -> None:
         """Catches a repeater build accepting another band or a TX power below 10 dBm at runtime."""
         root = Path(__file__).parents[1]
@@ -80,6 +87,7 @@ class BootloaderStateTests(unittest.TestCase):
         sources = [root / "tests" / "test_gdfu_proxy.c", proxy / "gdfu_proxy.c", proxy / "gdfu_proxy_state.c",
                    radio / "gdfu_frame.c", radio / "gdfu_radio_profile.c"]
         self._run_c(sources)
+        self._run_c(sources, "-DGDFU_PROFILE_MIN=2", "-Wno-unused-function")
 
     def test_target_transport_fast_link_and_recovery(self) -> None:
         """Catches the target answering mid-burst, losing the confirmed offset on a dropped frame, or hiding a flash error behind a session NACK."""
@@ -101,12 +109,12 @@ class BootloaderStateTests(unittest.TestCase):
         proxy = Path(__file__).parents[1] / "src" / "proxy"
         self._run_c([Path(__file__).parent / "test_ble_name.c", proxy / "ble_name.c"])
 
-    def _run_c(self, sources) -> None:
+    def _run_c(self, sources, *flags: str) -> None:
         root = Path(__file__).parents[1]
         with tempfile.TemporaryDirectory() as output:
             binary = Path(output) / "host-test"
             subprocess.run(
-                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(root / "src" / "radio"),
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", *flags, "-I", str(root / "src" / "radio"),
                  "-I", str(root / "src" / "proxy"), *map(str, sources), "-o", str(binary)],
                 check=True,
             )

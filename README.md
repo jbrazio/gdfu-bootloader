@@ -92,7 +92,7 @@ It is a fork of [OTAFIX](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTA
 - Hardware-tested with GFSK: `heltec_t114`, `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble`, `xiao_nrf52840_ble_sense`, `wio_tracker_l1`, `t1000_e`.
 - Other boards build stock BLE/USB DFU with `GFSK_DFU_REPEATER=0`; see [board definitions](src/boards/).
 
-GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. Optional `SX1262_RXEN_PIN`, `SX1262_POWER_EN_PIN` and `SX1262_PA_SUPPLY_EN_PIN` support board-specific radio front ends. The Seeed SenseCAP T1000-E has an LR1110 instead and runs on the 868 and 915 MHz profiles only. A successful build does not confirm that the board has a radio or that DFU works on the hardware.
+GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. Optional `SX1262_RXEN_PIN`, `SX1262_POWER_EN_PIN` and `SX1262_PA_SUPPLY_EN_PIN` support board-specific radio front ends. The Seeed SenseCAP T1000-E has an LR1110 instead. It runs only the [Companion Bootloader](#companion-bootloader), on 868 and 915 MHz. A successful build does not confirm that the board has a radio or that DFU works on the hardware.
 
 ### Radio profiles
 
@@ -107,8 +107,6 @@ All profiles use GFSK at 80 kbps, 28 kHz deviation, 187.2 kHz RX bandwidth, and 
 ```bash
 make BOARD=heltec_t114 GFSK_DFU_REPEATER=1 GDFU_PROFILE=2 all
 ```
-
-`t1000_e` defaults to profile `2`, and a build for profile `1` stops with an error.
 
 A repeater keeps that band for life. The radio code refuses any other profile at runtime, so nothing a proxy sends can retune it; only a new bootloader image changes the band. The same code keeps TX power between 10 and 22 dBm, and a session that asks for less is refused. The Companion Bootloader is the exception: it follows the profile and power the app selects.
 

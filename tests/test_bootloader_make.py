@@ -222,12 +222,13 @@ class BootloaderMakeTests(unittest.TestCase):
                 for pin in SX1262_PINS:
                     self.assertRegex(header, rf"#define\s+SX1262_{pin}\s")
 
-    def test_t1000_e_uses_lr1110_driver_without_433(self) -> None:
-        output = self.make_dry_run("GFSK_DFU_REPEATER=1", board="t1000_e")
+    def test_t1000_e_builds_only_the_companion_with_lr1110_driver(self) -> None:
+        output = self.make_dry_run("GFSK_DFU_COMPANION=1", board="t1000_e")
         self.assertIn("gdfu_radio_hal_lr1110.c", output)
         self.assertNotIn("gdfu_radio_hal.c", output)
         self.assertIn("-DGDFU_PROFILE_MIN=2", output)
-        self.assertRegex(output, r"t1000_e_repeater-\S+_868\.out")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.make_dry_run("GFSK_DFU_REPEATER=1", board="t1000_e")
 
     def test_cmake_boards_with_gfsk_option_use_exact_value(self) -> None:
         boards = Path(__file__).parents[1] / "src/boards"

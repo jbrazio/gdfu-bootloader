@@ -84,9 +84,7 @@ typedef enum
 #endif
 
 #ifndef GDFU_PROFILE
-#define GDFU_PROFILE GDFU_PROFILE_MIN
-#elif GDFU_PROFILE < GDFU_PROFILE_MIN
-#error "This board does not support the selected GDFU_PROFILE"
+#define GDFU_PROFILE GDFU_PROFILE_ID_433
 #endif
 
 #define GDFU_RX_BANDWIDTH_433_HZ 187200u

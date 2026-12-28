@@ -1,5 +1,6 @@
 // LR1110 GFSK driver with the same API, on-air format and timing as the SX1262
 // driver in gdfu_radio_hal.c. A board selects it with GDFU_RADIO_HAL in board.mk.
+// ponytail: Companion Bootloader calls only; add the blocking calls when an LR1110 board needs a repeater.
 // Commands and constants follow Semtech SWDR001 (lr11xx_driver).
 #include "gdfu_radio_hal.h"
 #include "gdfu_radio_port.h"
@@ -19,10 +20,8 @@
 // The SPI DMA reads RAM only, so commands are built on the stack.
 #define CMD(...) cmd((uint8_t[]){ __VA_ARGS__ }, sizeof((uint8_t[]){ __VA_ARGS__ }))
 
-static uint8_t s_profile = GDFU_PROFILE;
-static uint8_t s_tx_power = GDFU_DEFAULT_TX_POWER_DBM;
+static uint8_t s_profile = GDFU_PROFILE_MIN;
 static uint8_t s_rx_buf[256];
-static bool s_listening;      // continuous RX restarted after a received frame
 static uint32_t s_rx_done_us; // when the last frame was read
 
 static int cmd(const uint8_t *bytes, size_t len)
@@ -94,7 +93,6 @@ int gdfu_radio_set_tx_power(uint8_t dbm)
 {
   if (!gdfu_tx_power_valid(dbm)) return -1;
   if (CMD(0x02, 0x11, dbm, 0x0B) != 0) return -1; // ramp 192 us
-  s_tx_power = dbm;
   return 0;
 }
 
@@ -106,13 +104,8 @@ uint8_t gdfu_radio_profile(void)
 int gdfu_radio_configure(uint8_t profile, uint8_t tx_power_dbm)
 {
   if (!gdfu_profile_valid(profile) || !gdfu_tx_power_valid(tx_power_dbm)) return -1;
-#if defined(GFSK_DFU_REPEATER) && GFSK_DFU_REPEATER
-  if (profile != GDFU_PROFILE) return -1; // the band is fixed when the image is built
-#endif
   if (gdfu_port_init() != 0) return -1;
   s_profile = profile;
-  s_tx_power = tx_power_dbm;
-  s_listening = false;
 
   if (wait_ready() != 0) return -1;
 
@@ -148,7 +141,6 @@ int gdfu_radio_tx_start_ex(const uint8_t *data, size_t length, bool fast)
 {
   if (length == 0 || length > 255) return GDFU_RADIO_ERROR;
 
-  s_listening = false;
   standby(fast);
   set_packet_params((uint8_t) length);
   clear_irq();
@@ -181,7 +173,6 @@ int gdfu_radio_tx_poll(void)
 
 int gdfu_radio_rx_start(void)
 {
-  s_listening = false;
   standby(true);
   set_packet_params(0xFF);
   clear_irq();
@@ -191,13 +182,11 @@ int gdfu_radio_rx_start(void)
 
 static int rx_stop_error(void)
 {
-  s_listening = false;
   standby(true);
   return GDFU_RADIO_ERROR;
 }
 
-// keep: listen again after the frame is read (issue #81, see gdfu_radio_hal.c).
-static int rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *rssi, bool keep)
+int gdfu_radio_rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *rssi)
 {
   if (!gdfu_port_dio1()) return GDFU_RADIO_PENDING;
 
@@ -233,14 +222,8 @@ static int rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *rssi,
     request[1] = 0x04;
     *rssi = get(request, 2, rsp, sizeof(rsp)) == 0 ? (int8_t)(-(int) rsp[1] / 2) : 0;
   }
-  s_listening = keep && gdfu_radio_rx_start() == GDFU_RADIO_DONE; // on failure the next receive starts it
-  if (!keep) standby(true);
+  standby(true);
   return GDFU_RADIO_DONE;
-}
-
-int gdfu_radio_rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *rssi)
-{
-  return rx_poll(data, capacity, length, rssi, false);
 }
 
 bool gdfu_radio_rx_healthy(void)
@@ -251,56 +234,7 @@ bool gdfu_radio_rx_healthy(void)
   return read_status(status) == 0 && (status[1] & 0xFEu) == 0x08u;
 }
 
-// ---- Blocking wrappers (target), same behaviour as gdfu_radio_hal.c ---------
-
-int gdfu_radio_init(void)
-{
-  return gdfu_radio_configure(s_profile, GDFU_DEFAULT_TX_POWER_DBM);
-}
-
-#define GDFU_POLL_US 100u
-#define GDFU_POLLS_PER_MS (1000u / GDFU_POLL_US)
-
-int gdfu_radio_send_ex(const uint8_t *buf, size_t len, uint32_t timeout_ms, bool fast)
-{
-  if (gdfu_radio_tx_start_ex(buf, len, fast) != GDFU_RADIO_DONE) return -1;
-  for (uint32_t polls = timeout_ms * GDFU_POLLS_PER_MS; polls > 0; --polls)
-  {
-    if (gdfu_radio_tx_poll() == GDFU_RADIO_DONE) return 0;
-    gdfu_port_delay_us(GDFU_POLL_US);
-  }
-  standby(true);
-  return -1;
-}
-
-int gdfu_radio_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
-{
-  return gdfu_radio_send_ex(buf, len, timeout_ms, false);
-}
-
-int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_ms)
-{
-  if (!s_listening && gdfu_radio_rx_start() != GDFU_RADIO_DONE) return -1;
-  for (uint32_t polls = timeout_ms * GDFU_POLLS_PER_MS; polls > 0; --polls)
-  {
-    int r = rx_poll(buf, cap, out_len, NULL, true);
-    if (r != GDFU_RADIO_PENDING) return r == GDFU_RADIO_DONE ? 0 : -1;
-    gdfu_port_delay_us(GDFU_POLL_US);
-  }
-  // Keep listening across the window (issue #84); configure again only if the
-  // radio stopped or lost its settings (issue #87).
-  s_listening = gdfu_radio_rx_healthy();
-  if (!s_listening) (void) gdfu_radio_configure(s_profile, s_tx_power);
-  return -1;
-}
-
-void gdfu_radio_recover(void)
-{
-  gdfu_radio_init();
-}
-
 void gdfu_radio_sleep(void)
 {
-  s_listening = false;
   standby(false);
 }

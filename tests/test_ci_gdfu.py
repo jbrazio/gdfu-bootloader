@@ -38,8 +38,7 @@ assert boards, "no GDFU boards selected"
 for board in boards:
     assert "#define SX1262_CS_PIN" in (root / "src/boards" / board / "board.h").read_text(), board
 assert 'args=("BOARD=$BOARD" "GFSK_DFU_REPEATER=1")' in workflow
-assert 'profiles="1 2 3"' in workflow and 'for profile in $profiles; do' in workflow
-assert '''if grep -q 'GDFU_PROFILE_MIN=2' "src/boards/$BOARD/board.mk"; then profiles="2 3"; fi''' in workflow, "868/915-only boards must skip 433"
+assert 'for profile in 1 2 3; do' in workflow
 assert 'if grep -qxE' in workflow and '-DGFSK_DFU_REPEATER=1' in workflow, "proxy-only boards must skip target builds"
 assert 'make "${args[@]}" "GDFU_PROFILE=$profile" all' in workflow
 assert 'make "${args[@]}" "GDFU_PROFILE=$profile" copy-artifact' in workflow

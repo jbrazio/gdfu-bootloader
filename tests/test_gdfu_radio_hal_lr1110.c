@@ -104,10 +104,7 @@ int main(void)
   assert(memcmp(last(0x0225), "\x02\x25\x01\x00", 4) == 0);
   assert(memcmp(last(0x0111), "\x01\x11\xE1\xE9", 4) == 0);
 
-  // Recover returns to the default power.
   assert(gdfu_radio_set_tx_power(22u) == 0 && last(LR_SET_TX_PARAMS)[2] == 22u);
-  gdfu_radio_recover();
-  assert(last(LR_SET_TX_PARAMS)[2] == GDFU_DEFAULT_TX_POWER_DBM);
 
   // TX: old timing restarts the TCXO, the fast link waits for the turnaround.
   uint8_t frame[256] = { 0x47 }, buf[255];
@@ -144,26 +141,12 @@ int main(void)
   assert(gdfu_radio_rx_poll(buf, 100u, &len, &rssi) == GDFU_RADIO_ERROR);
   s_rx_len = 5;
 
-  // Blocking receive: RX restarts after a frame (issue #81), and the end of a
-  // window does not touch a healthy receiver (issue #84).
-  assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == 0);
-  assert(((s_log[s_log_count - 1][0] << 8) | s_log[s_log_count - 1][1]) == LR_SET_RX);
-  s_dio1 = false;
-  s_log_count = 0;
-  assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1 && s_log_count == 0);
-
-  // Standby or a chip reset: configure again with the session power (issue #87).
-  assert(gdfu_radio_set_tx_power(22u) == 0);
-  static const uint8_t fault[] = { 0x03, 0x29 }; // STDBY_RC; RX with a reset cause
-  for (size_t i = 0; i < sizeof(fault); ++i)
-  {
-    s_stat2 = fault[i];
-    s_log_count = 0;
-    assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1);
-    assert(count(LR_SET_RF_FREQUENCY) == 1 && last(LR_SET_TX_PARAMS)[2] == 22u);
-    s_stat2 = 0x09;
-    assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1 && count(LR_SET_RX) == 1);
-  }
+  // Healthy only in RX with no reset cause; STDBY_RC and a chip reset are not.
+  assert(gdfu_radio_rx_healthy());
+  s_stat2 = 0x03;
+  assert(!gdfu_radio_rx_healthy());
+  s_stat2 = 0x29;
+  assert(!gdfu_radio_rx_healthy());
 
   puts("gdfu_radio_hal_lr1110 ok");
   return 0;

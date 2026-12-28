@@ -119,9 +119,7 @@ jobs:
         fi
         # GFSK target images, unless the board only builds the proxy.
         if grep -qxE '[[:space:]]*CFLAGS[[:space:]]*\+=[[:space:]]*-DGFSK_DFU_REPEATER=1[[:space:]]*' "src/boards/$BOARD/board.mk"; then
-          profiles="1 2 3"
-          if grep -q 'GDFU_PROFILE_MIN=2' "src/boards/$BOARD/board.mk"; then profiles="2 3"; fi
-          for profile in $profiles; do
+          for profile in 1 2 3; do
             make "${args[@]}" "GDFU_PROFILE=$profile" all
             make "${args[@]}" "GDFU_PROFILE=$profile" copy-artifact
           done

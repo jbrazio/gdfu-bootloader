@@ -29,12 +29,12 @@ The proxy queue holds 8 chunks (`MAX_QUEUE_CHUNKS`), 1,536 bytes at the 192-byte
 
 1. A target without a valid application, or entered into GFSK DFU, beacons every 5 s with its stable target ID and board ID.
 2. The proxy discovers beacons (TTL 15 s, 16 entries). The app lists targets with their board model and selects one.
-3. The proxy sends `START` with the package's metadata: application only, or SoftDevice with or without bootloader, no application. The target rejects other modes, including a bootloader without SoftDevice (`_nosd`, a USB-only package), and images larger than their region, then erases the application pages covering the declared image size before acknowledging. This erase runs on every fresh session, so a prior failed session cannot leave programmed bits behind. The proxy allows 15 s for the START ACK (erase takes about 9 s for 109 pages).
+3. The proxy sends `START` with the package's metadata: application only, or SoftDevice with or without bootloader, no application. The target rejects other modes, including a bootloader without SoftDevice (`_nosd`, a USB-only package), and images larger than their region, then erases the application pages covering the declared image size before acknowledging. This erase runs on every fresh session, so a prior failed session cannot leave programmed bits behind. The proxy repeats START each second and waits 15 s after the last one (erase takes about 9 s for 109 pages).
 4. The proxy sends `SET_TX_POWER`. Only after its ACK does it report `STREAMING`.
 5. First DATA at offset zero carries the Nordic init packet (device type, revision, SoftDevice list, final image CRC16). Later DATA carries image bytes.
 6. The proxy sends `FINISH` (2 s ACK window per attempt, five total transmissions). The target verifies CRC16 and metadata, ACKs `FINISH`, then boots the application. For a SoftDevice/bootloader image it also requires the GFSK marker (below), then reboots, lets the MBR install the new SoftDevice and bootloader, and comes back beaconing with no application.
 
-Timeouts: DATA ACK 100 ms per attempt on the proxy, up to 40 total transmissions (about 5 s), and a 2 s receive window on the target; control frames 10 s; START ACK 15 s; session expiry 30 s without valid peer traffic; the proxy's `GDFU_MAX_RETRIES = 5` allows five total transmissions for control frames, including the initial one. Error codes and state machine: [GDFU RF protocol](PROTOCOL_DFU_GFSK.md).
+Timeouts: DATA ACK 100 ms per attempt on the proxy, up to 40 total transmissions (about 5 s), and a 2 s receive window on the target; control frames 10 s; START each second, up to 60 times, then 15 s for its ACK; session expiry 30 s without valid peer traffic; the proxy's `GDFU_MAX_RETRIES = 5` allows five total transmissions for the other control frames, including the initial one. Error codes and state machine: [GDFU RF protocol](PROTOCOL_DFU_GFSK.md).
 
 ## Flash layout (nRF52840 target)
 
@@ -59,7 +59,7 @@ DFU writes the application starting at that address (`0x00026000` on T114). An a
 
 - **Single bank.** The new image overwrites the running one. An interrupted or failed update, or power loss mid-transfer, leaves a partial or erased application. No rollback exists.
 - **Target.** Without a valid application the bootloader re-enters GDFU advertising. Timeout, validation failure or abort clears volatile session state and returns to advertising. Recover by starting a fresh update from offset zero. With a valid application and no `START` for 10 minutes, the target reboots into the application. After any `START` it stays in the bootloader.
-- **Proxy.** `ABORT` cancels an active transfer and returns the proxy to idle. A START chain (five total transmissions, including the initial one) in progress makes the proxy answer busy until it ends. If the proxy stops receiving target ACKs while beacons still arrive, power-cycle the proxy.
+- **Proxy.** `ABORT` cancels an active transfer and returns the proxy to idle. A START chain in progress (up to about 75 s) makes the proxy answer busy until it ends. If the proxy stops receiving target ACKs while beacons still arrive, power-cycle the proxy.
 - **Stale target session.** A fresh `START` clears a stale target session. If the target is unresponsive, re-enter GFSK DFU on it before judging the link dead.
 
 ## CI gates

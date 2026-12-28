@@ -494,7 +494,7 @@ static void service_command_chain(void)
           // older bootloaders NACK a 2-byte SET_TX_POWER.
           uint8_t const power[2] = { s_tx_power, GDFU_CAP_FAST_LINK };
           bool const offer = (gdfu_proxy_target_caps(&s_state) & GDFU_CAP_FAST_LINK) != 0u;
-          if (send_frame(GDFU_PKT_SET_TX_POWER, power, offer ? 2u : 1u, GDFU_CONTROL_TIMEOUT_MS, GDFU_MAX_RETRIES))
+          if (send_frame(GDFU_PKT_SET_TX_POWER, power, offer ? 2u : 1u, GDFU_POWER_ACK_TIMEOUT_MS, GDFU_POWER_MAX_TX))
           {
             s_cmd = CMD_SETPOWER_WAIT;
           }
@@ -624,7 +624,7 @@ static void service_command_chain(void)
       break;
     case GDFU_PROXY_CMD_FINISH_DFU:
       // Zero flags go out as an empty FINISH, which every bootloader accepts.
-      if (send_frame(GDFU_PKT_FINISH, s_pending_payload, s_pending_payload[0] ? 1u : 0u, GDFU_FINISH_ACK_TIMEOUT_MS, GDFU_MAX_RETRIES))
+      if (send_frame(GDFU_PKT_FINISH, s_pending_payload, s_pending_payload[0] ? 1u : 0u, GDFU_FINISH_ACK_TIMEOUT_MS, GDFU_FINISH_MAX_TX))
       {
         s_cmd = CMD_FINISH_WAIT;
       }

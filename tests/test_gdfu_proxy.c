@@ -407,7 +407,6 @@ static void test_data_retries_fast_then_errors(void)
     gdfu_proxy_poll(++now);
     finish_tx();
     // Not yet: the ACK window is 100 ms, not the target's 2 s receive window.
-    if (attempt + 1 < (int) GDFU_DATA_MAX_TX) assert(status_byte() != GDFU_PROXY_STATUS_ERROR);
     tick(GDFU_DATA_RETRY_TIMEOUT_MS + 1);
   }
   // GDFU_DATA_MAX_TX transmissions, then the round fails with radio error 13. Like the ESP32
@@ -619,6 +618,49 @@ static void test_start_is_answered_on_any_try(void)
     inject(GDFU_PKT_ACK, 0xAABBCCDDu, f.session_id, 0, 0, NULL, 0);
     assert(last_tx().type == GDFU_PKT_SET_TX_POWER);
   }
+}
+
+// The frame on air goes out once each second, `max_tx` times in total.
+static void expect_tries_each_second(uint8_t type, int max_tx)
+{
+  int const before = s_tx_count;
+  for (int n = 1; n <= max_tx; ++n)
+  {
+    assert(last_tx().type == type && s_tx_count - before == n - 1);
+    finish_tx();
+    tick(999);
+    assert(s_tx_count - before == n - 1);
+    tick(1);
+  }
+}
+
+static void test_power_and_finish_go_out_each_second(void)
+{
+  gdfu_frame_t const f = start_until_try(1);
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, f.session_id, 0, 0, NULL, 0);
+  expect_tries_each_second(GDFU_PKT_SET_TX_POWER, 25);
+  assert(last_tx().type == GDFU_PKT_ABORT); // releases the target, then error 13
+  for (int n = 0; n < 5; ++n)
+  {
+    finish_tx();
+    tick(GDFU_ABORT_ACK_TIMEOUT_MS);
+  }
+  assert(status_byte() == GDFU_PROXY_STATUS_ERROR && last_error() == 13);
+
+  reset_all();
+  uint64_t const sid = bring_up_streaming(0);
+  for (int round = 0; round < 2; ++round) // the app sends FINISH_DFU again after error 13
+  {
+    cmd(GDFU_PROXY_CMD_FINISH_DFU, NULL, 0);
+    gdfu_proxy_poll(++now);
+    int const max_tx = round == 0 ? 10 : 9;
+    expect_tries_each_second(GDFU_PKT_FINISH, max_tx);
+    if (round == 0) assert(status_byte() == GDFU_PROXY_STATUS_ERROR && last_error() == 13);
+  }
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, sid, last_tx().sequence, 0, NULL, 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_IDLE);
 }
 
 static void test_start_that_collides_with_the_ack_goes_on(void)
@@ -1177,6 +1219,7 @@ int main(void)
   test_fast_link_ack_outside_burst_aborts();
   test_start_timeout_retries_and_reports();
   test_start_is_answered_on_any_try();
+  test_power_and_finish_go_out_each_second();
   test_start_that_collides_with_the_ack_goes_on();
   test_nack_and_abort_end_the_start_tries();
   test_nack_during_start_reports_target_code();

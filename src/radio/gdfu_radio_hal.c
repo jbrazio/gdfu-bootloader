@@ -323,8 +323,10 @@ int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_
     if (r != GDFU_RADIO_PENDING) return r == GDFU_RADIO_DONE ? 0 : -1;
     gdfu_port_delay_us(GDFU_POLL_US);
   }
-  s_listening = false;
-  gdfu_port_cmd_write(s_standby, sizeof(s_standby));
+  // Keep listening: a stop here cuts off a frame that is arriving (issue #84).
+  // The check only reads. If the radio is no longer in RX, or lost its
+  // configuration, the next receive starts it again.
+  s_listening = gdfu_radio_rx_healthy();
   return -1;
 }
 

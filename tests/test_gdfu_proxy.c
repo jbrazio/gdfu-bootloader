@@ -566,21 +566,103 @@ static void test_fast_link_ack_outside_burst_aborts(void)
   assert(last_tx().type == GDFU_PKT_ABORT);
 }
 
-static void test_start_timeout_retries_and_reports(void)
+static uint16_t error_count(void)
+{
+  gdfu_proxy_status_t st;
+  gdfu_proxy_status(&st);
+  return st.error_count;
+}
+
+// Runs START up to try `tries`, whose frame is still on air on return.
+static gdfu_frame_t start_until_try(int tries)
 {
   reset_all();
   inject_beacon(0xAABBCCDDu, 1);
   select_target(0xAABBCCDDu);
+  int const before = s_tx_count;
   cmd(GDFU_PROXY_CMD_START_DFU, NULL, 0);
-  int before = s_tx_count;
-  for (int attempt = 0; attempt < 5; ++attempt)
+  gdfu_proxy_poll(++now);
+  for (int n = 1; n < tries; ++n)
   {
-    gdfu_proxy_poll(++now);
     finish_tx();
-    tick(15000 + 300); // 15 s START wait + 200 ms re-arm backoff
+    tick(999);
+    assert(s_tx_count - before == n);
+    tick(1);
+    assert(s_tx_count - before == n + 1); // one START each second
+    assert(last_tx().type == GDFU_PKT_START && last_tx().sequence == 0u);
+    assert(status_byte() == GDFU_PROXY_STATUS_BUSY && error_count() == 0u);
   }
-  assert(s_tx_count - before == 5);
+  return last_tx();
+}
+
+static void test_start_timeout_retries_and_reports(void)
+{
+  start_until_try(60);
+  int const before = s_tx_count;
+  finish_tx();
+  tick(14999); // the last wait covers an erase that began on the last try
+  assert(s_tx_count == before && status_byte() == GDFU_PROXY_STATUS_BUSY);
+  tick(1);
+  assert(s_tx_count == before);
   assert(status_byte() == GDFU_PROXY_STATUS_ERROR && last_error() == 13);
+  assert(error_count() == 1u); // not one for each try
+}
+
+static void test_start_is_answered_on_any_try(void)
+{
+  static const int tries[] = { 1, 2, 30, 60 };
+  for (size_t i = 0; i < sizeof(tries) / sizeof(tries[0]); ++i)
+  {
+    gdfu_frame_t const f = start_until_try(tries[i]);
+    finish_tx();
+    if (tries[i] == 60) tick(14000); // the ACK arrives late in the last wait
+    inject(GDFU_PKT_ACK, 0xAABBCCDDu, f.session_id, 0, 0, NULL, 0);
+    assert(last_tx().type == GDFU_PKT_SET_TX_POWER);
+  }
+}
+
+static void test_start_that_collides_with_the_ack_goes_on(void)
+{
+  // The first ACK is on air while try 10 is: neither side hears the other. The
+  // target ACKs try 11 again.
+  gdfu_frame_t const f = start_until_try(11);
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, f.session_id, 0, 0, NULL, 0);
+  assert(last_tx().type == GDFU_PKT_SET_TX_POWER);
+  // One more START ACK does not pass for the SET_TX_POWER ACK.
+  finish_tx();
+  inject(GDFU_PKT_ACK, 0xAABBCCDDu, f.session_id, 0, 0, NULL, 0);
+  assert(status_byte() == GDFU_PROXY_STATUS_BUSY);
+}
+
+static void test_nack_and_abort_end_the_start_tries(void)
+{
+  static const uint8_t codes[] = { GDFU_NACK_BUSY, GDFU_NACK_AUTH };
+  for (size_t i = 0; i < sizeof(codes); ++i)
+  {
+    gdfu_frame_t const f = start_until_try(6);
+    finish_tx();
+    inject(GDFU_PKT_NACK, 0xAABBCCDDu, f.session_id, 0, codes[i], NULL, 0);
+    assert(status_byte() == GDFU_PROXY_STATUS_ERROR && last_error() == codes[i]);
+    int const before = s_tx_count;
+    tick(20000);
+    assert(s_tx_count == before);
+  }
+
+  start_until_try(6);
+  finish_tx();
+  int const before = s_tx_count;
+  cmd(GDFU_PROXY_CMD_ABORT, NULL, 0);
+  gdfu_proxy_poll(++now);
+  for (int n = 1; n <= (int) GDFU_MAX_RETRIES; ++n)
+  {
+    assert(s_tx_count == before + n && last_tx().type == GDFU_PKT_ABORT);
+    finish_tx();
+    tick(GDFU_ABORT_ACK_TIMEOUT_MS);
+  }
+  assert(status_byte() == GDFU_PROXY_STATUS_IDLE && last_error() == 0);
+  tick(20000);
+  assert(s_tx_count == before + (int) GDFU_MAX_RETRIES);
 }
 
 static void test_nack_during_start_reports_target_code(void)
@@ -1094,6 +1176,9 @@ int main(void)
   test_fast_link_bursts_with_one_ack();
   test_fast_link_ack_outside_burst_aborts();
   test_start_timeout_retries_and_reports();
+  test_start_is_answered_on_any_try();
+  test_start_that_collides_with_the_ack_goes_on();
+  test_nack_and_abort_end_the_start_tries();
   test_nack_during_start_reports_target_code();
   test_abort_while_negotiating_sends_rf_abort();
   test_abort_ignores_late_ack_of_cancelled_op();

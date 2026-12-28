@@ -19,13 +19,11 @@
 #define ERROR_SESSION 4u      // session expired
 #define ERROR_MALFORMED 5u
 #define ERROR_RADIO 13u
-#define START_ACK_TIMEOUT_MS 15000u
-#define START_RETRY_BACKOFF_MS 200u
 #define DISCOVERY_REPUBLISH_MS 1000u
 #define RX_FAILS_BEFORE_REINIT 50u // same as the ESP32 proxy
 
 typedef enum { OP_NONE = 0, OP_CONTROL, OP_DATA } op_kind_t;
-typedef enum { STAGE_TX = 0, STAGE_ACK, STAGE_RETRY } op_stage_t;
+typedef enum { STAGE_TX = 0, STAGE_ACK } op_stage_t;
 typedef enum { CMD_NONE = 0, CMD_START_WAIT, CMD_SETPOWER_WAIT, CMD_FINISH_WAIT, CMD_ABORT_WAIT } cmd_state_t;
 
 typedef struct
@@ -67,7 +65,7 @@ static op_stage_t s_op_stage;
 static uint8_t s_op_type;
 static uint8_t s_op_payload[GDFU_MAX_PAYLOAD];
 static uint16_t s_op_len;
-static uint32_t s_op_timeout_ms, s_op_deadline, s_op_retry_at;
+static uint32_t s_op_timeout_ms, s_op_deadline;
 static uint8_t s_op_attempt, s_op_max;
 static uint8_t s_op_frame[GDFU_MAX_FRAME_SIZE];
 static uint8_t s_done_cmd;  // control op type that just completed (0 = none)
@@ -121,7 +119,6 @@ static void cancel_rf_op(void)
 {
   s_op_kind = OP_NONE;
   s_data_tx = 0;
-  s_op_retry_at = 0;
   s_data_done_pending = false;
   s_cmd = CMD_NONE;
   s_abort_keep_error = ERROR_NONE;
@@ -164,7 +161,7 @@ static bool op_arm(void)
 
 static bool send_frame(uint8_t type, const uint8_t *payload, uint16_t length, uint32_t timeout_ms, uint8_t max_tx)
 {
-  if (s_op_kind != OP_NONE || (s_op_retry_at != 0 && !elapsed(s_op_retry_at))) return false;
+  if (s_op_kind != OP_NONE) return false;
   s_op_kind = type == GDFU_PKT_DATA ? OP_DATA : OP_CONTROL;
   s_op_type = type;
   s_op_len = (payload != NULL) ? length : 0;
@@ -240,7 +237,9 @@ static void op_finish(bool ok)
 
 static void op_fail_attempt(void)
 {
-  s_error_count++;
+  // START goes out each second, also while the target erases: only its last try
+  // counts as an error.
+  if (s_op_type != GDFU_PKT_START || s_op_attempt >= s_op_max) s_error_count++;
   if (s_op_kind == OP_DATA)
   {
     // Lost frame or ACK: resend the burst's last frame alone. The target
@@ -262,12 +261,9 @@ static void op_fail_attempt(void)
     s_op_attempt++;
     if (s_op_type == GDFU_PKT_START)
     {
-      // Each START attempt waits up to 15 s; refresh the peer clock so the
-      // 30 s session guard does not cut the documented five attempts short.
+      // Restart the 30 s session guard, or it ends the op early.
       gdfu_proxy_on_peer_traffic(&s_state, s_now);
-      s_op_retry_at = s_now + START_RETRY_BACKOFF_MS;
-      s_op_stage = STAGE_RETRY;
-      return;
+      if (s_op_attempt == s_op_max) s_op_timeout_ms = GDFU_START_LAST_ACK_TIMEOUT_MS;
     }
     if (!op_arm()) op_finish(false);
     return;
@@ -302,17 +298,6 @@ static void abort_session_over_rf(uint8_t error)
 static void service_rf_op(void)
 {
   if (s_op_kind == OP_NONE) return;
-
-  if (s_op_stage == STAGE_RETRY)
-  {
-    if (!elapsed(s_op_retry_at)) return;
-    s_op_retry_at = 0;
-    if (!op_arm())
-    {
-      op_finish(false);
-      return;
-    }
-  }
 
   if (s_op_stage == STAGE_TX)
   {
@@ -603,7 +588,7 @@ static void service_command_chain(void)
       if (sid == 0) sid = 1;
       if (gdfu_proxy_start_session(&s_state, sid, s_now))
       {
-        if (send_frame(GDFU_PKT_START, start, start_len, START_ACK_TIMEOUT_MS, GDFU_MAX_RETRIES))
+        if (send_frame(GDFU_PKT_START, start, start_len, GDFU_START_ACK_TIMEOUT_MS, GDFU_START_MAX_TX))
         {
           s_cmd = CMD_START_WAIT;
         }
@@ -672,7 +657,6 @@ void gdfu_proxy_start(void)
   s_cmd = CMD_NONE;
   s_abort_on_disconnect = false;
   s_op_kind = OP_NONE;
-  s_op_retry_at = 0;
   s_done_cmd = 0;
   s_data_done_pending = false;
   s_tx_power = GDFU_DEFAULT_TX_POWER_DBM;

@@ -40,7 +40,7 @@ Violations answer `NACK` 8 before anything is erased.
 
 ## Fresh-session erase
 
-On every accepted `START`, before its ACK, the bootloader erases every 4 KiB page covering the declared image size, starting at `DFU_BANK_0_REGION_START` = `0x00026000`. It is not the whole application region — only the pages the declared image will occupy. At roughly 85 ms per page, the validated 444,052-byte image (109 pages) erases in about 9 s, within the proxy's configured 15 s `START` ACK window. The maximum allowed `0xC4000` image occupies `0xC4000 / 0x1000 = 196` pages and takes about 16.7 s at that estimate, exceeding the proxy's 15 s window. This is an existing operational incompatibility, not a code change. The up-front erase guarantees a failed session can leave no programmed bits under the next one (nRF52 flash cannot flip a programmed zero back to one).
+On every accepted `START`, before its ACK, the bootloader erases every 4 KiB page covering the declared image size, starting at `DFU_BANK_0_REGION_START` = `0x00026000`. It is not the whole application region — only the pages the declared image will occupy. At roughly 85 ms per page, the validated 444,052-byte image (109 pages) erases in about 9 s, within the 15 s that the proxy waits after its last `START`. The maximum allowed `0xC4000` image occupies `0xC4000 / 0x1000 = 196` pages and takes about 16.7 s at that estimate, longer than that wait, so this image needs one of the earlier `START` frames to arrive. The up-front erase guarantees a failed session can leave no programmed bits under the next one (nRF52 flash cannot flip a programmed zero back to one).
 
 ## Metadata and postvalidation
 
@@ -70,7 +70,7 @@ Application start is `CODE_REGION_1_START`, i.e. the installed SoftDevice end re
 | `0x000FE000–0x000FF000` | MBR parameters |
 | `0x000FF000–0x00100000` | Bootloader settings |
 
-Session timeouts mirror the RF contract: 30-second active-session timeout (measured from the last frame of the session), `DATA` receive window 2 s (the proxy resends a lost `DATA` after 100 ms), control frames 10 s, `START` ACK covered by the proxy's 15 s window.
+Session timeouts mirror the RF contract: 30-second active-session timeout (measured from the last frame of the session), `DATA` receive window 2 s (the proxy resends a lost `DATA` after 100 ms), control frames 10 s, `START` repeated by the proxy each second for 60 s, then a 15 s wait for its ACK.
 
 ## Build commands and artifacts
 

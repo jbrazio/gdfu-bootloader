@@ -230,6 +230,12 @@ class BootloaderMakeTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.make_dry_run("GFSK_DFU_REPEATER=1", board="t1000_e")
 
+    def test_t1000_e_power_button_needs_a_hold_to_enter_dfu(self) -> None:
+        """Catches a normal power-on with the button starting the bootloader instead of the application."""
+        src = Path(__file__).parents[1] / "src"
+        self.assertRegex((src / "boards/t1000_e/board.h").read_text(), r"#define\s+BUTTON_DFU_HOLD_MS\s+3000\b")
+        self.assertIn("dfu_start = dfu_start || dfu_button_requested();", (src / "main.c").read_text())
+
     def test_cmake_boards_with_gfsk_option_use_exact_value(self) -> None:
         boards = Path(__file__).parents[1] / "src/boards"
         for board in GFSK_BOARDS:

@@ -169,6 +169,19 @@ static void check_dfu_mode(void);
 #else
 #define dfu_button_pressed(pin) button_pressed(pin)
 #endif
+
+// True when the DFU button asks for DFU mode. A board whose DFU button is also
+// its power button sets BUTTON_DFU_HOLD_MS, so a normal power-on starts the app.
+static bool dfu_button_requested(void) {
+#ifdef BUTTON_DFU_HOLD_MS
+  for (uint32_t ms = 0; ms < BUTTON_DFU_HOLD_MS; ms++) {
+    if (!dfu_button_pressed(BUTTON_DFU)) return false;
+    NRFX_DELAY_MS(1);
+  }
+#endif
+  return dfu_button_pressed(BUTTON_DFU);
+}
+
 #if !defined(GFSK_DFU_REPEATER) || (GFSK_DFU_REPEATER != 1)
 static uint32_t ble_stack_init(void);
 #endif
@@ -284,7 +297,7 @@ static void check_dfu_mode(void) {
 
   /*------------- Determine DFU mode (Serial, OTA, FRESET or normal) -------------*/
   // DFU button pressed
-  dfu_start = dfu_start || dfu_button_pressed(BUTTON_DFU);
+  dfu_start = dfu_start || dfu_button_requested();
 
   // DFU + FRESET are pressed --> OTA
   _ota_dfu = _ota_dfu || (dfu_button_pressed(BUTTON_DFU) && dfu_button_pressed(BUTTON_FRESET));

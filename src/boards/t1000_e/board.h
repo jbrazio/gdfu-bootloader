@@ -41,6 +41,7 @@
 #define BUTTON_1              _PINNUM(0, 6)  // Primary Button
 #define BUTTON_2              _PINNUM(0, 18) // unusable: RESET
 #define BUTTON_FRESET         BUTTON_1
+#define BUTTON_DFU_HOLD_MS    3000 // also the power button: a short press starts the app
 #define BUTTON_PULL           NRF_GPIO_PIN_PULLDOWN // active high
 
 //--------------------------------------------------------------------+

@@ -45,7 +45,7 @@ static uint8_t s_rx_buf[258];
 // is the reply delay a radio running older firmware needs (see tx_start_ex).
 static uint8_t s_standby[2] = { SX1262_SET_STANDBY, 0x01 };
 static uint8_t s_standby_rc[2] = { SX1262_SET_STANDBY, 0x00 };
-static bool s_listening;     // continuous RX still running after a received frame
+static bool s_listening;     // continuous RX restarted after a received frame
 static uint32_t s_rx_done_us; // when the last frame was read
 static uint8_t s_clear_irq[3] = { SX1262_CLEAR_IRQ_STATUS, 0xFF, 0xFF };
 
@@ -222,8 +222,10 @@ static int rx_stop_error(void)
   return GDFU_RADIO_ERROR;
 }
 
-// keep: leave continuous RX running after the frame is read, so the next
-// frame of a burst is caught even while the caller writes flash.
+// keep: listen again after the frame is read, so the next frame of a burst is
+// caught even while the caller writes flash. RX is restarted for that: left
+// running, the SX1262 often does not detect a frame that starts about 1 ms
+// after the last one (issue #81).
 static int rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *rssi, bool keep)
 {
   if (!gdfu_port_dio1()) return GDFU_RADIO_PENDING;
@@ -260,7 +262,7 @@ static int rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *rssi,
     uint8_t prsp[4] = {0};
     *rssi = gdfu_port_cmd_read(pcmd, sizeof(pcmd), prsp, sizeof(prsp)) == 0 ? (int8_t)(-(int)prsp[2] / 2) : 0;
   }
-  s_listening = keep;
+  s_listening = keep && gdfu_radio_rx_start() == GDFU_RADIO_DONE; // on failure the next receive starts it
   if (!keep) gdfu_port_cmd_write(s_standby, sizeof(s_standby));
   return GDFU_RADIO_DONE;
 }
@@ -312,8 +314,8 @@ int gdfu_radio_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
 
 int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_ms)
 {
-  // Still listening since the last frame: restarting RX could cut off a
-  // frame already arriving.
+  // Still listening since the last frame: a restart now, after the caller's
+  // work, could cut off a frame already arriving.
   if (!s_listening && gdfu_radio_rx_start() != GDFU_RADIO_DONE) return -1;
   for (uint32_t polls = timeout_ms * GDFU_POLLS_PER_MS; polls > 0; --polls)
   {

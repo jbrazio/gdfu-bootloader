@@ -89,8 +89,7 @@ It is a fork of [OTAFIX](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTA
 
 ## Supported hardware
 
-- Hardware-tested with GFSK: `heltec_t114`.
-- Build-tested with GFSK: `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble`, `xiao_nrf52840_ble_sense`, `wio_tracker_l1`.
+- Hardware-tested with GFSK: `heltec_t114`, `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble`, `xiao_nrf52840_ble_sense`, `wio_tracker_l1`.
 - Other boards build stock BLE/USB DFU with `GFSK_DFU_REPEATER=0`; see [board definitions](src/boards/).
 
 GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. Optional `SX1262_RXEN_PIN` and `SX1262_POWER_EN_PIN` support board-specific radio front ends. A successful build does not confirm that the board has a radio or that DFU works on the hardware.
@@ -157,7 +156,7 @@ This bootloader is for option B, the personal radio that sends updates to other 
 | Board | Radio | Image | Validation |
 | --- | --- | --- | --- |
 | Heltec T114 | SX1262 | `heltec_t114_companion-<version>` | Hardware-tested |
-| Seeed Wio Tracker L1 | SX1262 | `wio_tracker_l1_companion-<version>` | Build-tested, not hardware-validated |
+| Seeed Wio Tracker L1 | SX1262 | `wio_tracker_l1_companion-<version>` | Hardware-tested |
 
 1. Back up the personal radio's firmware and configuration.
 2. Connect it by USB and open the [meshcore.pt bootloader flasher](https://www.meshcore.pt/en/tools/bootloader).

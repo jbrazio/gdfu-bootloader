@@ -325,8 +325,10 @@ int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_
   }
   // Keep listening: a stop here cuts off a frame that is arriving (issue #84).
   // The check only reads. If the radio is no longer in RX, or lost its
-  // configuration, the next receive starts it again.
+  // configuration in a chip reset (issue #87), configure it again with the
+  // power of the session. The next receive starts it.
   s_listening = gdfu_radio_rx_healthy();
+  if (!s_listening) (void) gdfu_radio_configure(s_profile, s_tx_power);
   return -1;
 }
 

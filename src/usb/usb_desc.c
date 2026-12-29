@@ -159,7 +159,11 @@ char const* string_desc_arr [] =
   BLEDIS_MANUFACTURER,           // 1: Manufacturer
   BLEDIS_MODEL " " UF2_VERSION_BASE, // 2: Product and bootloader version
   desc_str_serial,               // 3: Serials, should use chip ID
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
+  "GDFU (c) 2026 kasvoton, meshcore.pt", // 4: CDC Interface; the only text on companions without a screen
+#else
   "nRF Serial",                  // 4: CDC Interface
+#endif
   "nRF UF2",                     // 5: MSC Interface
 };
 

@@ -82,7 +82,11 @@
 #define DISPLAY_VSCSAD        0
 
 #define DISPLAY_TITLE         "T1"
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
+#define BANNER_TEXT           "kasvoton . meshcore.pt"
+#else
 #define BANNER_TEXT           "https://github.com/oltaco"
+#endif
 #define FONT_SIZE_LARGE       3
 #define NOLABELS
 

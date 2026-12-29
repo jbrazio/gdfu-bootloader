@@ -127,6 +127,11 @@ char infoUf2File[128*3] =
 #endif
     ;
 
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
+#undef UF2_INDEX_URL
+#define UF2_INDEX_URL "https://www.meshcore.pt"
+#endif
+
 const char indexFile[] =
     "<!doctype html>\n"
     "<html>"

@@ -60,7 +60,7 @@
 #define BLE_OTA_Y             32
 #define BANNER_TEXT_Y         54
 #if defined(GFSK_DFU) && (GFSK_DFU == 1)
-#define BANNER_TEXT           "kasvoton meshcore.pt"
+#define BANNER_TEXT           "kasvoton . meshcore.pt"
 #else
 #define BANNER_TEXT           "github.com/oltaco"
 #endif

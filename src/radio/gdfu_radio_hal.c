@@ -68,7 +68,16 @@ static int set_packet_params(uint8_t payload_len)
 int gdfu_radio_set_tx_power(uint8_t dbm)
 {
   if (!gdfu_tx_power_valid(dbm)) return -1;
-  const uint8_t tx_params[3] = { SX1262_SET_TX_PARAMS, dbm, 0x04 };
+  // The requested power is the output power. A board whose front end has an
+  // external PA declares its gain in SX1262_PA_TX_GAIN_DB (board.mk); the chip
+  // is then driven lower by that gain. SetTxParams takes a signed byte, so
+  // the result may be negative. Boards without the define are unchanged.
+#ifdef SX1262_PA_TX_GAIN_DB
+  int8_t const chip_dbm = (int8_t) dbm - (int8_t) SX1262_PA_TX_GAIN_DB;
+#else
+  int8_t const chip_dbm = (int8_t) dbm;
+#endif
+  const uint8_t tx_params[3] = { SX1262_SET_TX_PARAMS, (uint8_t) chip_dbm, 0x04 };
   if (gdfu_port_cmd_write(tx_params, sizeof(tx_params)) != 0) return -1;
   s_tx_power = dbm;
   return 0;

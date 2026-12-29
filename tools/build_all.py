@@ -15,6 +15,13 @@ build_separator = '-' * 74
 
 
 TARGET_RE = r"^\s*CFLAGS\s*\+=\s*-DGFSK_DFU_REPEATER=1\s*$"
+PROFILE_MIN_RE = r"^\s*CFLAGS\s*\+=\s*-DGDFU_PROFILE_MIN=(\d+)\s*$"
+
+
+def profile_min(board):
+    # Lowest band the board supports (default 1); CI derives the same range.
+    match = re.search(PROFILE_MIN_RE, Path("src/boards", board, "board.mk").read_text(), re.M)
+    return int(match.group(1)) if match else 1
 
 
 def build_board(target):
@@ -82,7 +89,7 @@ if __name__ == '__main__':
     success_count = 0
     total_time = time.monotonic()
 
-    targets = [(board, profile) for board in all_boards for profile in (1, 2, 3)
+    targets = [(board, profile) for board in all_boards for profile in range(profile_min(board), 4)
                if re.search(TARGET_RE, Path("src/boards", board, "board.mk").read_text(), re.M)]
     # Same rule as the CI workflow: GDFU_PROXY_BOARD = 1 in board.mk.
     targets += [(board, None) for board in all_boards

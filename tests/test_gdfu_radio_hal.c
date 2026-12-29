@@ -88,6 +88,17 @@ static const uint8_t *first_cmd(uint8_t opcode)
   return NULL;
 }
 
+// Byte the HAL must send to SetTxParams for a requested output power: the
+// requested value, minus the board's external PA gain when one is declared.
+static uint8_t chip_dbm(uint8_t dbm)
+{
+#ifdef SX1262_PA_TX_GAIN_DB
+  return (uint8_t) ((int8_t) dbm - (int8_t) SX1262_PA_TX_GAIN_DB);
+#else
+  return dbm;
+#endif
+}
+
 int main(void)
 {
   // Invalid configuration touches no hardware.
@@ -115,10 +126,12 @@ int main(void)
   // Target re-init (recover) always returns to the default power, not a
   // session-raised one.
   assert(gdfu_radio_set_tx_power(22u) == 0);
+  const uint8_t *setp = find_cmd(SX_SET_TX_PARAMS);
+  assert(setp != NULL && setp[1] == chip_dbm(22u));
   reset_log();
   gdfu_radio_recover();
   const uint8_t *txp = find_cmd(SX_SET_TX_PARAMS);
-  assert(txp != NULL && txp[1] == GDFU_DEFAULT_TX_POWER_DBM);
+  assert(txp != NULL && txp[1] == chip_dbm(GDFU_DEFAULT_TX_POWER_DBM));
 
   // TX: too long is rejected; otherwise pending until DIO1, then standby.
   uint8_t frame[256];
@@ -223,7 +236,7 @@ int main(void)
     assert(gdfu_radio_recv(buf, sizeof(buf), &len, 1u) == -1);
     assert(count_cmd(SX_SET_RF_FREQUENCY) == 1 && count_cmd(SX_SET_DIO3_AS_TCXO) == 1);
     txp = find_cmd(SX_SET_TX_PARAMS);
-    assert(txp != NULL && txp[1] == 22u);
+    assert(txp != NULL && txp[1] == chip_dbm(22u));
     s_status = 0xD2;
     s_rx_gain = 0x96;
     s_read_rc = 0;

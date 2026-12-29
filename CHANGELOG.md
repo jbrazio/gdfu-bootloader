@@ -13,6 +13,7 @@ All notable changes to this project are documented in this file. Format inspired
 - Seeed Wio Tracker L1 (`wio_tracker_l1`) now also builds the repeater bootloader for the 433, 868 and 915 MHz bands, image `wio_tracker_l1_repeater-<version>_<band>`.
 - Fast link for GFSK updates. The repeater announces it in its beacon, and a proxy that supports it turns it on for the session. Both radios then keep their TCXO running, so a reply goes out 3 ms after a frame instead of about 8 ms, and the proxy sends data in bursts of 4 frames with one ACK. A 424 KB application streams in about 61 s instead of 100 s. The Companion Bootloader and the ESP32 proxy with an SX1262 support it. With an older proxy or bootloader on either end, the update uses the old link.
 - The Companion Bootloader can return to the installed application over BLE. Write `6` (`REBOOT_TO_APP`) to the command characteristic while no update is running: the board closes the connection and boots the application, even if the DFU button is still held. During an update the command is refused with `BUSY`. With no valid application the board comes back up in the Companion Bootloader.
+- Heltec Mesh Node T096 (`heltec_t096`) runs the GFSK repeater bootloader, image `heltec_t096_repeater-<version>_<band>` for the 868 and 915 MHz bands, board ID 10. The TX power you set is the output power at the antenna. Hardware-tested at 868 MHz.
 
 ### Changed
 

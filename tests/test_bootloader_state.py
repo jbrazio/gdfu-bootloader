@@ -52,6 +52,13 @@ class BootloaderStateTests(unittest.TestCase):
             )
             subprocess.run([str(binary)], check=True)
 
+    def test_radio_hal_subtracts_external_pa_gain(self) -> None:
+        """Catches a board with an external PA sending the requested power to the chip, so the antenna sees the PA gain on top."""
+        root = Path(__file__).parents[1]
+        radio = root / "src" / "radio"
+        sources = [root / "tests" / "test_gdfu_radio_hal.c", radio / "gdfu_radio_hal.c", radio / "gdfu_radio_profile.c"]
+        self._run_c(sources, "-DSX1262_PA_TX_GAIN_DB=13")
+
     def test_lr1110_radio_hal_against_fake_port(self) -> None:
         """Catches the LR1110 driver drifting from the on-air format or recovery rules of the SX1262 driver."""
         root = Path(__file__).parents[1]

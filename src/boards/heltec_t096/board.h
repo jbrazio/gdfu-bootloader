@@ -87,19 +87,40 @@
 #define FONT_SIZE_LARGE       3
 #define NOLABELS
 
+// The three bars end at row 72, leaving an 8-row black strip (rows 72-79)
+// for the GFSK profile label (src/screen.c).
 #define SCREEN_BAR1_Y         0
 #define SCREEN_BAR1_H         32
 #define SCREEN_BAR2_Y         32
-#define SCREEN_BAR2_H         36
-#define SCREEN_BAR3_Y         68
+#define SCREEN_BAR2_H         28
+#define SCREEN_BAR3_Y         60
 #define SCREEN_BAR3_H         12
 #define BANNER_TEXT_X         0
-#define BANNER_TEXT_Y         70
+#define BANNER_TEXT_Y         62
 #define DISPLAY_TITLE_Y       1
 #define UF2_VERSION_BASE_Y    24
-#define BLE_OTA_Y             38
+#define BLE_OTA_Y             34
 #define DRAG 34
 #define DRAGX 4
+
+//--------------------------------------------------------------------+
+// Radio (SX1262) GFSK DFU configuration, pins from the Heltec Mesh Node
+// T096 datasheet and the MeshCore heltec_t096 variant.
+// KCT8103L front end: PA_CSD/PA_CTX are held high, so DIO2 (PA_CPS) selects
+// TX (DIO2 high) or RX bypass (DIO2 low); DIO2 drives the RF switch and
+// DIO3 powers the 1.8 V TCXO.
+//--------------------------------------------------------------------+
+#define SX1262_SPI_INSTANCE   2
+#define SX1262_CS_PIN         _PINNUM(0, 5)
+#define SX1262_RESET_PIN      _PINNUM(0, 16)
+#define SX1262_BUSY_PIN       _PINNUM(0, 19)
+#define SX1262_DIO1_PIN       _PINNUM(0, 21)
+#define SX1262_SCK_PIN        _PINNUM(1, 8)
+#define SX1262_MOSI_PIN       _PINNUM(0, 11)
+#define SX1262_MISO_PIN       _PINNUM(0, 14)
+#define SX1262_POWER_EN_PIN   _PINNUM(0, 30) // VFEM_Ctrl, FEM LDO enable
+#define SX1262_PA_CSD_PIN     _PINNUM(0, 12) // KCT8103L chip enable (10k pulldown)
+#define SX1262_PA_CTX_PIN     _PINNUM(1, 9)  // KCT8103L TX path control (10k pulldown)
 
 //--------------------------------------------------------------------+
 // BLE OTA

@@ -119,7 +119,9 @@ jobs:
         fi
         # GFSK target images, unless the board only builds the proxy.
         if grep -qxE '[[:space:]]*CFLAGS[[:space:]]*\+=[[:space:]]*-DGFSK_DFU_REPEATER=1[[:space:]]*' "src/boards/$BOARD/board.mk"; then
-          for profile in 1 2 3; do
+          # Bands the board supports: GDFU_PROFILE_MIN..3 (default 1..3).
+          profile_min=$(sed -nE 's/^[[:space:]]*CFLAGS[[:space:]]*\+=[[:space:]]*-DGDFU_PROFILE_MIN=([0-9]+)[[:space:]]*$/\1/p' "src/boards/$BOARD/board.mk" | head -n 1)
+          for profile in $(seq "${profile_min:-1}" 3); do
             make "${args[@]}" "GDFU_PROFILE=$profile" all
             make "${args[@]}" "GDFU_PROFILE=$profile" copy-artifact
           done

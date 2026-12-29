@@ -38,7 +38,15 @@ assert boards, "no GDFU boards selected"
 for board in boards:
     assert "#define SX1262_CS_PIN" in (root / "src/boards" / board / "board.h").read_text(), board
 assert 'args=("BOARD=$BOARD" "GFSK_DFU_REPEATER=1")' in workflow
-assert 'for profile in 1 2 3; do' in workflow
+assert 'for profile in $(seq "${profile_min:-1}" 3); do' in workflow, "target builds must cover GDFU_PROFILE_MIN..3"
+assert '-DGDFU_PROFILE_MIN=' in workflow
+# Per-board profile range, derived the same way as the workflow and tools/build_all.py.
+def board_profiles(board):
+    text = (root / "src/boards" / board / "board.mk").read_text()
+    match = re.search(r"^\s*CFLAGS\s*\+=\s*-DGDFU_PROFILE_MIN=(\d+)\s*$", text, re.M)
+    return list(range(int(match.group(1)) if match else 1, 4))
+assert board_profiles("heltec_t096") == [2, 3], "T096 front end is 863-928 MHz only: no 433 MHz image"
+assert board_profiles("heltec_t114") == [1, 2, 3]
 assert 'if grep -qxE' in workflow and '-DGFSK_DFU_REPEATER=1' in workflow, "proxy-only boards must skip target builds"
 assert 'make "${args[@]}" "GDFU_PROFILE=$profile" all' in workflow
 assert 'make "${args[@]}" "GDFU_PROFILE=$profile" copy-artifact' in workflow

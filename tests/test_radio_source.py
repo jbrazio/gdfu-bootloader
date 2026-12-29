@@ -32,7 +32,8 @@ class RadioSourceTests(unittest.TestCase):
         ):
             self.assertIn(token, transport)
         self.assertIn("int gdfu_radio_set_tx_power(uint8_t dbm)", hal)
-        self.assertIn("SX1262_SET_TX_PARAMS, dbm, 0x04", hal)
+        self.assertIn("SX1262_SET_TX_PARAMS, (uint8_t) chip_dbm, 0x04", hal)
+        self.assertIn("(int8_t) dbm - (int8_t) SX1262_PA_TX_GAIN_DB", hal)
 
     def test_session_keys_are_wiped(self) -> None:
         """Catches session keys staying in RAM after a session ends or the image is activated."""

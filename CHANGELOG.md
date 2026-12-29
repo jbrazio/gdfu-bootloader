@@ -25,6 +25,7 @@ All notable changes to this project are documented in this file. Format inspired
 
 ### Fixed
 
+- All repeater and companion images now carry the GDFU copyright and site. The USB serial interface name shows them on every board, and so does `INFO_UF2.TXT` on repeaters. `INDEX.HTM` on the UF2 drive now opens meshcore.pt. The Wio Tracker L1 screen now shows `kasvoton . meshcore.pt`.
 - The repeater bootloader no longer hangs when USB DFU times out before a transfer starts. Before, the board stayed visible on USB but answered nothing until a hardware reset.
 - RAK3401 1W: the repeater and companion bootloaders now switch on the 5 V supply of the external power amplifier before they use the radio. Before, nothing in the bootloader switched this supply on. They also no longer read the unconnected button pin at reset.
 - Fast link updates could be very slow on some boards, because the repeater missed many frames that follow each other closely. On one Heltec T114 an update of a 445 KB image took more than 10 minutes and now takes less than 2. The repeater needs the new bootloader; a proxy update is not necessary.

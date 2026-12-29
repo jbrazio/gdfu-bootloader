@@ -232,11 +232,13 @@ static void printicon(int x, int y, int color, const uint8_t* icon) {
 #endif
 
 static void print(int x, int y, int color, const char* text, int size) {
+  // A line that is too wide gets narrower spaces (the 22-character banner on a 128 px OLED).
+  int const space = x + TEXT_WIDTH(size, (int) strlen(text)) > DISPLAY_WIDTH ? 4 * size : CHAR_ADV(size);
   while (*text) {
     char c = *text++;
     c -= ' ';
     printch(x, y, color, &font8[c * 6], size);
-    x += CHAR_ADV(size);
+    x += c ? CHAR_ADV(size) : space;
     if (x + CHAR_INK(size) > DISPLAY_WIDTH) {
       // Next char won't fit.
       return;

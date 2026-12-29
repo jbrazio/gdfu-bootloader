@@ -59,6 +59,16 @@ class BootloaderStateTests(unittest.TestCase):
         sources = [root / "tests" / "test_gdfu_radio_hal.c", radio / "gdfu_radio_hal.c", radio / "gdfu_radio_profile.c"]
         self._run_c(sources, "-DSX1262_PA_TX_GAIN_DB=13")
 
+    def test_repeater_build_rejects_unsupported_band(self) -> None:
+        """Catches a repeater image for a band the board cannot use, whose radio would never start."""
+        config = Path(__file__).parents[1] / "src" / "radio" / "gdfu_config.h"
+        for profile, ok in ((1, False), (2, True), (3, True)):
+            with self.subTest(profile=profile):
+                result = subprocess.run(
+                    ["cc", "-std=c11", "-fsyntax-only", "-x", "c", "-DGFSK_DFU_REPEATER=1", "-DGDFU_PROFILE_MIN=2",
+                     f"-DGDFU_PROFILE={profile}", str(config)], capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+
     def test_lr1110_radio_hal_against_fake_port(self) -> None:
         """Catches the LR1110 driver drifting from the on-air format or recovery rules of the SX1262 driver."""
         root = Path(__file__).parents[1]

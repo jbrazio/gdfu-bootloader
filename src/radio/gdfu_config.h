@@ -87,6 +87,11 @@ typedef enum
 #define GDFU_PROFILE GDFU_PROFILE_ID_433
 #endif
 
+// A repeater cannot change band at runtime, so its radio would never start.
+#if defined(GFSK_DFU_REPEATER) && (GFSK_DFU_REPEATER == 1) && (GDFU_PROFILE < GDFU_PROFILE_MIN)
+#error "GDFU_PROFILE is below GDFU_PROFILE_MIN: this board does not support that band"
+#endif
+
 #define GDFU_RX_BANDWIDTH_433_HZ 187200u
 #define GDFU_RX_BANDWIDTH_868_HZ 187200u
 #define GDFU_RX_BANDWIDTH_915_HZ 187200u

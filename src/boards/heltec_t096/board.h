@@ -92,19 +92,20 @@
 #define NOLABELS
 
 // The three bars end at row 72, leaving an 8-row black strip (rows 72-79)
-// for the GFSK profile label (src/screen.c).
+// for the GFSK profile label (src/screen.c). Bar 2 is exactly as high as the
+// 32-row USB drive icon drawn at DRAG.
 #define SCREEN_BAR1_Y         0
 #define SCREEN_BAR1_H         32
 #define SCREEN_BAR2_Y         32
-#define SCREEN_BAR2_H         28
-#define SCREEN_BAR3_Y         60
-#define SCREEN_BAR3_H         12
+#define SCREEN_BAR2_H         32
+#define SCREEN_BAR3_Y         64
+#define SCREEN_BAR3_H         8
 #define BANNER_TEXT_X         0
-#define BANNER_TEXT_Y         62
+#define BANNER_TEXT_Y         64
 #define DISPLAY_TITLE_Y       1
 #define UF2_VERSION_BASE_Y    24
-#define BLE_OTA_Y             34
-#define DRAG 34
+#define BLE_OTA_Y             36
+#define DRAG 32
 #define DRAGX 4
 
 //--------------------------------------------------------------------+

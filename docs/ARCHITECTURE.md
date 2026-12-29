@@ -74,6 +74,6 @@ Without a device key on the target, BLE and RF are unauthenticated. CRC32, CRC16
 
 - SoftDevice/bootloader updates over GFSK are validated on a T114 with s140 6.1.1. Application updates over GFSK have likewise passed on a T096 at 868 MHz. The target accepts a bootloader only if it contains `GDFU-RF:b<board>:p<profile>` for the running board and RF profile. It NACKs a stock BLE build or the other band at `FINISH` with code 15, before activation, unless `FINISH` sets the force bit. The marker checks compatibility. It is not a signature.
 - After a SoftDevice/bootloader update the target has no application and stays in GFSK DFU until one is flashed.
-- 433.175 MHz is live-validated. 864.100 MHz builds and is selectable but lacks equivalent end-to-end or regulatory evidence.
+- 433.175 MHz is live-validated. At 864.100 MHz, application updates have passed on a T096, but there is no regulatory evidence.
 - Not externally validated: multiple nearby targets, Android handset, RF/regulatory measurement.
 - No sender authentication or encryption unless the target has a device key ([authenticated transfer](PROTOCOL_AUTH.md)). No rollback protection in either case.

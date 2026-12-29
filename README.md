@@ -173,7 +173,7 @@ The Bluetooth name is `GDFU 0x` followed by the last 7 hex digits of the BLE add
 
 One `<board>_companion-<version>` image covers the 433, 868 and 915 MHz profiles. The app selects the profile and TX power. The radio hardware and antenna must support the band you choose. The T1000-E starts at 868 MHz and refuses the 433 MHz profile.
 
-The TX power in the app is the radio chip output. On a board with an external power amplifier, such as the RAK3401 1W, the amplifier adds gain, so the power at the antenna is higher. Take this into account for local power limits.
+The TX power in the app is the radio chip output. On a board with an external power amplifier, such as the RAK3401 1W, the amplifier adds gain, so the power at the antenna is higher. Take this into account for local power limits. The T096 repeater is different. It subtracts the 13 dB gain of its amplifier, so the power you select is approximately the power at its antenna.
 
 Boards without a user button (`BOARD_NO_DFU_BUTTON`, e.g. `wiscore_rak3401`) never read a pin at reset. Their Companion Bootloader starts only when the firmware asks for OTA DFU through `GPREGRET`, or when no valid firmware is installed.
 

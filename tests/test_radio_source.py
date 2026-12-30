@@ -137,6 +137,17 @@ class RadioSourceTests(unittest.TestCase):
         self.assertIn("if (!m_storage_registered)", init)
         self.assertIn("m_storage_registered = true;", init)
 
+    def test_ble_dfu_erases_flash_through_the_softdevice(self) -> None:
+        """A direct NVMC erase while the SoftDevice is enabled trips a SoftDevice assert."""
+        source = (Path(__file__).parents[1] / "lib" / "sdk11" / "components" /
+                  "libraries" / "bootloader_dfu" / "dfu_single_bank.c").read_text(encoding="utf-8")
+        start = source.index("static void dfu_prepare_func_app_erase")
+        erase = source[start : source.index("\n}\n", start)]
+        ble = erase[erase.index("if ( is_ota() )") : erase.index("return;")]
+        self.assertIn("memset(dfu_page_erased, 0, sizeof(dfu_page_erased_static));", ble)
+        self.assertIn("pstorage_clear(", ble)
+        self.assertLess(erase.index("return;"), erase.index("nrfx_nvmc_page_erase("))
+
     def test_target_start_reports_dfu_init_error_code(self) -> None:
         """A target dfu_init failure maps to flash NACK 11, never a raw NRF_ERROR_* value."""
         source = (Path(__file__).parents[1] / "src" / "radio" / "dfu_transport_radio.c").read_text(encoding="utf-8")

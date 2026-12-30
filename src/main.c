@@ -40,7 +40,6 @@
 
 #include "nrfx.h"
 #include "nrf_clock.h"
-#include "nrfx_power.h"
 #include "nrfx_pwm.h"
 
 #include "nordic_common.h"
@@ -83,10 +82,6 @@ extern uint32_t board_millis(void);
 
 void usb_init(bool cdc_only);
 void usb_teardown(void);
-
-// tinyusb function that handles power event (detected, ready, removed)
-// We must call it within SD's SOC event handler, or set it as power event handler if SD is not enabled.
-extern void tusb_hal_nrf_power_event(uint32_t event);
 
 #else
 #define usb_init(x)       led_state(STATE_USB_MOUNTED) // mark nrf52832 as mounted
@@ -620,22 +615,13 @@ uint32_t proc_ble(void) {
   return err;
 }
 
-// process SOC event from SD
+// process SOC event from SD. USB power events are not passed on: USB never runs while the SD is enabled.
 uint32_t proc_soc(void) {
   uint32_t soc_evt = 0;
   uint32_t err = sd_evt_get(&soc_evt);
 
   if (NRF_SUCCESS == err) {
     pstorage_sys_event_handler(soc_evt);
-
-#ifdef NRF_USBD
-    /*------------- usb power event handler -------------*/
-    int32_t usbevt = (soc_evt == NRF_EVT_POWER_USB_DETECTED) ? NRFX_POWER_USB_EVT_DETECTED :
-                     (soc_evt == NRF_EVT_POWER_USB_POWER_READY) ? NRFX_POWER_USB_EVT_READY :
-                     (soc_evt == NRF_EVT_POWER_USB_REMOVED) ? NRFX_POWER_USB_EVT_REMOVED : -1;
-
-    if (usbevt >= 0) tusb_hal_nrf_power_event((uint32_t) usbevt);
-#endif
   }
 
   return err;

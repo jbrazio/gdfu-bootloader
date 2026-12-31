@@ -203,7 +203,7 @@ uint32_t hci_mem_pool_rx_consume(uint8_t * p_buffer)
         {
             --(m_rx_buffer_queue.free_available_count);
             ++(m_rx_buffer_queue.free_window_count);
-            start_index = (consume_index + 1u) & (HCI_RX_BUF_QUEUE_SIZE - 1u);
+            start_index = (start_index + 1u) & (HCI_RX_BUF_QUEUE_SIZE - 1u);
         }
     }
     else

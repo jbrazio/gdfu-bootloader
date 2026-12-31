@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -125,6 +126,26 @@ class BootloaderStateTests(unittest.TestCase):
         """Catches the Companion Bootloader name drifting from the ESP32 proxy and the app."""
         proxy = Path(__file__).parents[1] / "src" / "proxy"
         self._run_c([Path(__file__).parent / "test_ble_name.c", proxy / "ble_name.c"])
+
+    def test_receive_pool_accepts_out_of_order_release(self) -> None:
+        """Catches the BLE receive pool reusing a buffer whose flash write is still pending."""
+        root = Path(__file__).parents[1]
+        hci = root / "lib" / "sdk" / "components" / "libraries" / "hci"
+        self._run_c([root / "tests" / "test_hci_mem_pool.c", hci / "hci_mem_pool.c"],
+                    "-I", str(root / "tests" / "target_stubs"), "-I", str(hci))
+
+    def test_ble_burst_reaches_flash_in_order(self) -> None:
+        """Catches a full receive pool overflowing the flash queues, losing a page erase or overtaking older packets."""
+        root = Path(__file__).parents[1]
+        pstorage = root / "lib" / "sdk11" / "components" / "drivers_nrf" / "pstorage"
+        platform = (root / "src" / "pstorage_platform.h").read_text(encoding="utf-8")
+        queue = re.search(r"#define PSTORAGE_CMD_QUEUE_SIZE +([0-9]+)", platform).group(1)
+        with tempfile.TemporaryDirectory() as output:
+            for name in ("nordic_common.h", "nrf_assert.h", "nrf.h", "nrf_soc.h", "app_util.h"):
+                (Path(output) / name).touch()
+            self._run_c([root / "tests" / "test_pstorage_burst.c", pstorage / "pstorage_raw.c"],
+                        f"-DPSTORAGE_CMD_QUEUE_SIZE={queue}", "-Wno-unused-parameter", "-Wno-int-to-pointer-cast",
+                        "-I", output, "-I", str(root / "tests" / "target_stubs"), "-I", str(pstorage))
 
     def _run_c(self, sources, *flags: str) -> None:
         root = Path(__file__).parents[1]

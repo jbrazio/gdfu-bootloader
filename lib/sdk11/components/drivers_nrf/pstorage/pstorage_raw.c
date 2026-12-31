@@ -48,7 +48,7 @@
 #endif
 
 #define PENDING_PACKET_SIZE         256     /**<  Maximum size of a single pending packet data buffer. */
-#define PENDING_PACKET_COUNT        8       /**<  Maximum number of packets that can be buffered during lazy erase. */
+#define PENDING_PACKET_COUNT        16      /**<  Maximum number of packets that can be buffered during lazy erase. Matches HCI_RX_BUF_QUEUE_SIZE. */
 
 uint8_t  * dfu_page_erased;                                           /**< Pointer to page erased status array, set by DFU layer. */
 uint32_t   dfu_image_page_count;                                      /**< Number of pages in DFU image, set by DFU layer. */
@@ -743,9 +743,9 @@ uint32_t pstorage_store(pstorage_handle_t * p_dest,
         return NRF_ERROR_INVALID_ADDR;
     }
 
-    if (m_lazy_erase_active || lazy_erase_check_and_trigger(p_dest, size, offset))
+    if (m_lazy_erase_active || m_pending_count > 0 || lazy_erase_check_and_trigger(p_dest, size, offset))
     {
-        // Buffer this packet - erase in progress or just triggered
+        // Buffer this packet - erase in progress or just triggered, or older packets still wait
         if (!pending_packet_add(p_dest, p_src, size, offset))
         {
             return NRF_ERROR_NO_MEM;

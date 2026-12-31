@@ -946,12 +946,12 @@ static void test_auth_locked_target_refuses_everything(void)
   assert(s_sent_count == 3);
   for (int i = 0; i < 3; ++i) expect_refused(i);
   uint8_t const no_fingerprint[4] = { 0 };
-  assert(s_beacon.length == 22 && (s_beacon.payload[1] & GDFU_CAP_AUTH) != 0u);
+  assert(s_beacon.length == 22 && s_beacon.payload[1] == 0x07u);
   assert(memcmp(&s_beacon.payload[2], auth_vector_challenge, 16) == 0);
   assert(memcmp(&s_beacon.payload[18], no_fingerprint, 4) == 0);
 }
 
-// Backward compatibility: without a key nothing changes on the air.
+// Backward compatibility: without a key only the "keys supported" beacon bit changes on the air.
 static void test_no_key_is_unchanged(void)
 {
   unkeyed_reset();
@@ -969,7 +969,7 @@ static void test_no_key_is_unchanged(void)
   expect_ack(4, 4, 206, false);
   expect_ack(5, 5, 0, false);
   assert(s_challenges == 0 && s_written == 192);
-  assert(s_beacon.length == 2 && s_beacon.payload[0] == GDFU_BOARD_ID && s_beacon.payload[1] == GDFU_CAP_FAST_LINK);
+  assert(s_beacon.length == 2 && s_beacon.payload[0] == GDFU_BOARD_ID && s_beacon.payload[1] == 0x05u);
   assert(s_beacon.target_id == TARGET && s_beacon.session_id == 0u && s_beacon.sequence == 0u && s_beacon.offset == 0u);
 
   // Any frame of the session restarts the idle clock.

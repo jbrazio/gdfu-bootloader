@@ -107,11 +107,13 @@ A target with a key sends a 22-byte payload:
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 1 | board ID |
-| 1 | 1 | capabilities, bit 1 (`0x02`) = `GDFU_CAP_AUTH`, authentication required |
+| 1 | 1 | capabilities, bit 1 (`0x02`) = `GDFU_CAP_AUTH`, authentication required; bit 2 (`0x04`) = `GDFU_CAP_AUTH_SUPPORTED` |
 | 2 | 16 | challenge |
 | 18 | 4 | fingerprint of the active key |
 
 Released proxies ignore bytes after the ones they know. A target without a key sends the current 2-byte payload.
+
+Every bootloader that supports keys sets `GDFU_CAP_AUTH_SUPPORTED`, with or without a key. With the fast link bit, the capabilities are `0x05` without a key and `0x07` with one. Bootloaders 2026.12.4-rc6 and older do not set the bit, so its absence does not prove that keys are unsupported. A beacon can be forged, so the bit is only information and MUST NOT change a security decision.
 
 ## Session
 
@@ -164,6 +166,7 @@ The target measures its 30-second idle clock with `board_millis()` in every sess
 | Item | Value | Meaning |
 |---|---|---|
 | Beacon capability | `0x02` | `GDFU_CAP_AUTH` |
+| Beacon capability | `0x04` | `GDFU_CAP_AUTH_SUPPORTED` |
 | `NACK` code | 16 | authentication required or failed |
 | Bootloader marker | `GDFU-AUTH1` | this build enforces keys |
 
@@ -325,10 +328,10 @@ K_enc        B39033EE817B4D902430930CA518D7B3
 K_mac        F5E538254212DD2DCDFC5767DC6BB7E5
 ```
 
-`BEACON` frame, board 5, capabilities `0x03`:
+`BEACON` frame, board 5, capabilities `0x07`:
 
 ```text
-4744465501010200010203040000000000000000000000000000000000160503101112131415161718191A1B1C1D1E1F106F7ACF6A1F4A95
+4744465501010200010203040000000000000000000000000000000000160507101112131415161718191A1B1C1D1E1F106F7ACF78E64E2E
 ```
 
 `START` payload, application of 4,096 bytes, flags 0:

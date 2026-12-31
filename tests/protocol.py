@@ -15,6 +15,7 @@ MAX_PAYLOAD = 192
 FLAG_MORE = 0x01  # DATA in a fast-link session: another DATA frame follows
 CAP_FAST_LINK = 0x01  # BEACON byte 1, SET_TX_POWER byte 1, its ACK payload byte 0
 CAP_AUTH = 0x02  # BEACON byte 1: the target holds a key (docs/PROTOCOL_AUTH.md)
+CAP_AUTH_SUPPORTED = 0x04  # BEACON byte 1: the target supports keys, with or without one set
 NACK_AUTH = 16
 AUTH_TAG_LEN = 8
 AUTH_MAX_PLAIN = MAX_PAYLOAD - AUTH_TAG_LEN

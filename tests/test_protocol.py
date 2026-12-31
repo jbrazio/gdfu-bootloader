@@ -2,6 +2,7 @@ import unittest
 
 from protocol import (
     CAP_AUTH,
+    CAP_AUTH_SUPPORTED,
     CAP_FAST_LINK,
     FLAG_MORE,
     Frame,
@@ -104,7 +105,7 @@ class AuthVectorTests(unittest.TestCase):
     def test_beacon(self) -> None:
         """Catches a change of the 22-byte BEACON payload."""
         beacon = self.auth["beacon"]
-        payload = bytes([5, CAP_FAST_LINK | CAP_AUTH]) + self.challenge + bytes.fromhex(self.auth["fingerprint"])
+        payload = bytes([5, CAP_FAST_LINK | CAP_AUTH | CAP_AUTH_SUPPORTED]) + self.challenge + bytes.fromhex(self.auth["fingerprint"])
         self.assertEqual(payload, bytes.fromhex(beacon["payload"]))
         self.assertEqual(self.frame(PacketType.BEACON, beacon, 0, 0), bytes.fromhex(beacon["hex"]))
 

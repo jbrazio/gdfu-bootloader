@@ -335,7 +335,7 @@ static void send_beacon(uint32_t target_id)
   tx.offset = 0u;
   tx.length = 2u;
   tx.payload[0] = GDFU_BOARD_ID;
-  tx.payload[1] = GDFU_CAP_FAST_LINK;
+  tx.payload[1] = GDFU_CAP_FAST_LINK | GDFU_CAP_AUTH_SUPPORTED;
   if (has_key())
   {
     tx.length = 22u;

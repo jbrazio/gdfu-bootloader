@@ -29,6 +29,7 @@
 #define SX1262_READ_REGISTER            0x1D
 #define SX1262_GET_RX_BUFFER_STATUS     0x13
 #define SX1262_GET_PACKET_STATUS        0x14
+#define SX1262_SET_RX_TX_FALLBACK_MODE  0x93
 
 #define SX1262_IRQ_TX_DONE              0x0001
 #define SX1262_IRQ_RX_DONE              0x0002
@@ -39,7 +40,13 @@ static uint8_t s_profile = GDFU_PROFILE;
 static uint8_t s_tx_power = GDFU_DEFAULT_TX_POWER_DBM;
 static uint8_t s_rx_buf[258];
 
-static uint8_t s_standby[2] = { SX1262_SET_STANDBY, 0x00 };
+// STDBY_XOSC keeps the TCXO running, so RX and TX start within about 100 us.
+// STDBY_RC stops it: the next SetTx then waits the 5 ms TCXO start-up, which
+// is the reply delay a radio running older firmware needs (see tx_start_ex).
+static uint8_t s_standby[2] = { SX1262_SET_STANDBY, 0x01 };
+static uint8_t s_standby_rc[2] = { SX1262_SET_STANDBY, 0x00 };
+static bool s_listening;     // continuous RX restarted after a received frame
+static uint32_t s_rx_done_us; // when the last frame was read
 static uint8_t s_clear_irq[3] = { SX1262_CLEAR_IRQ_STATUS, 0xFF, 0xFF };
 
 static int set_packet_params(uint8_t payload_len)
@@ -61,7 +68,16 @@ static int set_packet_params(uint8_t payload_len)
 int gdfu_radio_set_tx_power(uint8_t dbm)
 {
   if (!gdfu_tx_power_valid(dbm)) return -1;
-  const uint8_t tx_params[3] = { SX1262_SET_TX_PARAMS, dbm, 0x04 };
+  // The requested power is the output power. A board whose front end has an
+  // external PA declares its gain in SX1262_PA_TX_GAIN_DB (board.mk); the chip
+  // is then driven lower by that gain. SetTxParams takes a signed byte, so
+  // the result may be negative. Boards without the define are unchanged.
+#ifdef SX1262_PA_TX_GAIN_DB
+  int8_t const chip_dbm = (int8_t) dbm - (int8_t) SX1262_PA_TX_GAIN_DB;
+#else
+  int8_t const chip_dbm = (int8_t) dbm;
+#endif
+  const uint8_t tx_params[3] = { SX1262_SET_TX_PARAMS, (uint8_t) chip_dbm, 0x04 };
   if (gdfu_port_cmd_write(tx_params, sizeof(tx_params)) != 0) return -1;
   s_tx_power = dbm;
   return 0;
@@ -75,11 +91,18 @@ uint8_t gdfu_radio_profile(void)
 int gdfu_radio_configure(uint8_t profile, uint8_t tx_power_dbm)
 {
   if (!gdfu_profile_valid(profile) || !gdfu_tx_power_valid(tx_power_dbm)) return -1;
+#if defined(GFSK_DFU_REPEATER) && GFSK_DFU_REPEATER
+  // A repeater's band is fixed when it is built (the package name carries it). No frame and no
+  // caller retunes it at runtime; only a new bootloader image changes the band. The companion
+  // build follows the app's RADIO_CONFIG instead.
+  if (profile != GDFU_PROFILE) return -1;
+#endif
   if (gdfu_port_init() != 0) return -1;
   s_profile = profile;
   s_tx_power = tx_power_dbm;
 
-  if (gdfu_port_cmd_write(s_standby, sizeof(s_standby)) != 0) return -1;
+  s_listening = false;
+  if (gdfu_port_cmd_write(s_standby_rc, sizeof(s_standby_rc)) != 0) return -1;
 
   uint8_t tcxo[5] = { SX1262_SET_DIO3_AS_TCXO, 0x02, 0x00, 0x01, 0x40 }; // 1.8 V, 5 ms
   if (gdfu_port_cmd_write(tcxo, sizeof(tcxo)) != 0) return -1;
@@ -97,6 +120,10 @@ int gdfu_radio_configure(uint8_t profile, uint8_t tx_power_dbm)
 
   uint8_t pkt_type[2] = { SX1262_SET_PACKET_TYPE, 0x00 };
   if (gdfu_port_cmd_write(pkt_type, sizeof(pkt_type)) != 0) return -1;
+  // After TX_DONE the chip falls back to STDBY_XOSC instead of STDBY_RC, so
+  // the TCXO keeps running into the next RX.
+  uint8_t fallback[2] = { SX1262_SET_RX_TX_FALLBACK_MODE, 0x30 };
+  if (gdfu_port_cmd_write(fallback, sizeof(fallback)) != 0) return -1;
 
   uint32_t rf_freq = gdfu_profile_rf_reg(gdfu_profile_frequency_hz(profile));
   uint8_t freq_cmd[5] = {
@@ -147,11 +174,12 @@ int gdfu_radio_configure(uint8_t profile, uint8_t tx_power_dbm)
   return gdfu_port_cmd_write(irq, sizeof(irq));
 }
 
-int gdfu_radio_tx_start(const uint8_t *data, size_t length)
+int gdfu_radio_tx_start_ex(const uint8_t *data, size_t length, bool fast)
 {
   if (length == 0 || length > 255) return GDFU_RADIO_ERROR;
 
-  gdfu_port_cmd_write(s_standby, sizeof(s_standby));
+  s_listening = false;
+  gdfu_port_cmd_write(fast ? s_standby : s_standby_rc, fast ? sizeof(s_standby) : sizeof(s_standby_rc));
   set_packet_params((uint8_t) length);
   gdfu_port_cmd_write(s_clear_irq, sizeof(s_clear_irq));
 
@@ -161,9 +189,20 @@ int gdfu_radio_tx_start(const uint8_t *data, size_t length)
   memcpy(&tx_buf[2], data, length);
   if (gdfu_port_cmd_write(tx_buf, length + 2) != 0) return GDFU_RADIO_ERROR;
 
+  if (fast)
+  {
+    // The peer arms its receiver after it sees its own TX_DONE; give it
+    // GDFU_FAST_TURNAROUND_US from the end of the frame being answered.
+    while ((uint32_t)(gdfu_port_micros() - s_rx_done_us) < GDFU_FAST_TURNAROUND_US) {}
+  }
   gdfu_port_front_end_rx(false);
   uint8_t tx_cmd[4] = { SX1262_SET_TX, 0x00, 0x00, 0x00 };
   return gdfu_port_cmd_write(tx_cmd, sizeof(tx_cmd)) == 0 ? GDFU_RADIO_DONE : GDFU_RADIO_ERROR;
+}
+
+int gdfu_radio_tx_start(const uint8_t *data, size_t length)
+{
+  return gdfu_radio_tx_start_ex(data, length, false);
 }
 
 int gdfu_radio_tx_poll(void)
@@ -176,6 +215,7 @@ int gdfu_radio_tx_poll(void)
 
 int gdfu_radio_rx_start(void)
 {
+  s_listening = false;
   gdfu_port_cmd_write(s_standby, sizeof(s_standby));
   set_packet_params(0xFF);
   gdfu_port_cmd_write(s_clear_irq, sizeof(s_clear_irq));
@@ -186,11 +226,16 @@ int gdfu_radio_rx_start(void)
 
 static int rx_stop_error(void)
 {
+  s_listening = false;
   gdfu_port_cmd_write(s_standby, sizeof(s_standby));
   return GDFU_RADIO_ERROR;
 }
 
-int gdfu_radio_rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *rssi)
+// keep: listen again after the frame is read, so the next frame of a burst is
+// caught even while the caller writes flash. RX is restarted for that: left
+// running, the SX1262 often does not detect a frame that starts about 1 ms
+// after the last one (issue #81).
+static int rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *rssi, bool keep)
 {
   if (!gdfu_port_dio1()) return GDFU_RADIO_PENDING;
 
@@ -215,6 +260,7 @@ int gdfu_radio_rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *r
 
   uint8_t rbuf_cmd[2] = { SX1262_READ_BUFFER, offset };
   if (gdfu_port_cmd_read(rbuf_cmd, sizeof(rbuf_cmd), s_rx_buf, plen + 1) != 0) return rx_stop_error();
+  s_rx_done_us = gdfu_port_micros();
   memcpy(data, &s_rx_buf[1], plen);
   *length = plen;
 
@@ -225,8 +271,23 @@ int gdfu_radio_rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *r
     uint8_t prsp[4] = {0};
     *rssi = gdfu_port_cmd_read(pcmd, sizeof(pcmd), prsp, sizeof(prsp)) == 0 ? (int8_t)(-(int)prsp[2] / 2) : 0;
   }
-  gdfu_port_cmd_write(s_standby, sizeof(s_standby));
+  s_listening = keep && gdfu_radio_rx_start() == GDFU_RADIO_DONE; // on failure the next receive starts it
+  if (!keep) gdfu_port_cmd_write(s_standby, sizeof(s_standby));
   return GDFU_RADIO_DONE;
+}
+
+int gdfu_radio_rx_poll(uint8_t *data, size_t capacity, size_t *length, int8_t *rssi)
+{
+  return rx_poll(data, capacity, length, rssi, false);
+}
+
+bool gdfu_radio_rx_healthy(void)
+{
+  // RX gain, set by configure(). Not const: the SPI DMA cannot read flash.
+  static uint8_t cmd[3] = { SX1262_READ_REGISTER, 0x08, 0xAC };
+  uint8_t rsp[2];
+  return gdfu_port_cmd_read(cmd, sizeof(cmd), rsp, sizeof(rsp)) == 0 &&
+         (rsp[0] & 0x70) == 0x50 && rsp[1] == 0x96; // chip mode RX
 }
 
 // ---- Blocking wrappers (target) --------------------------------------------
@@ -238,28 +299,45 @@ int gdfu_radio_init(void)
   return gdfu_radio_configure(s_profile, GDFU_DEFAULT_TX_POWER_DBM);
 }
 
-int gdfu_radio_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
+// Blocking loops poll every GDFU_POLL_US so a frame is read, and the radio
+// handed back, well inside the gap before the next frame of a burst.
+#define GDFU_POLL_US 100u
+#define GDFU_POLLS_PER_MS (1000u / GDFU_POLL_US)
+
+int gdfu_radio_send_ex(const uint8_t *buf, size_t len, uint32_t timeout_ms, bool fast)
 {
-  if (gdfu_radio_tx_start(buf, len) != GDFU_RADIO_DONE) return -1;
-  while (timeout_ms-- > 0)
+  if (gdfu_radio_tx_start_ex(buf, len, fast) != GDFU_RADIO_DONE) return -1;
+  for (uint32_t polls = timeout_ms * GDFU_POLLS_PER_MS; polls > 0; --polls)
   {
     if (gdfu_radio_tx_poll() == GDFU_RADIO_DONE) return 0;
-    gdfu_port_delay_ms(1);
+    gdfu_port_delay_us(GDFU_POLL_US);
   }
   gdfu_port_cmd_write(s_standby, sizeof(s_standby));
   return -1;
 }
 
+int gdfu_radio_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
+{
+  return gdfu_radio_send_ex(buf, len, timeout_ms, false);
+}
+
 int gdfu_radio_recv(uint8_t *buf, size_t cap, size_t *out_len, uint32_t timeout_ms)
 {
-  if (gdfu_radio_rx_start() != GDFU_RADIO_DONE) return -1;
-  while (timeout_ms-- > 0)
+  // Still listening since the last frame: a restart now, after the caller's
+  // work, could cut off a frame already arriving.
+  if (!s_listening && gdfu_radio_rx_start() != GDFU_RADIO_DONE) return -1;
+  for (uint32_t polls = timeout_ms * GDFU_POLLS_PER_MS; polls > 0; --polls)
   {
-    int r = gdfu_radio_rx_poll(buf, cap, out_len, NULL);
+    int r = rx_poll(buf, cap, out_len, NULL, true);
     if (r != GDFU_RADIO_PENDING) return r == GDFU_RADIO_DONE ? 0 : -1;
-    gdfu_port_delay_ms(1);
+    gdfu_port_delay_us(GDFU_POLL_US);
   }
-  gdfu_port_cmd_write(s_standby, sizeof(s_standby));
+  // Keep listening: a stop here cuts off a frame that is arriving (issue #84).
+  // The check only reads. If the radio is no longer in RX, or lost its
+  // configuration in a chip reset (issue #87), configure it again with the
+  // power of the session. The next receive starts it.
+  s_listening = gdfu_radio_rx_healthy();
+  if (!s_listening) (void) gdfu_radio_configure(s_profile, s_tx_power);
   return -1;
 }
 
@@ -270,6 +348,7 @@ void gdfu_radio_recover(void)
 
 void gdfu_radio_sleep(void)
 {
+  s_listening = false;
   gdfu_port_front_end_rx(false);
-  gdfu_port_cmd_write(s_standby, sizeof(s_standby));
+  gdfu_port_cmd_write(s_standby_rc, sizeof(s_standby_rc));
 }

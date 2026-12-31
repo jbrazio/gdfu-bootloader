@@ -93,6 +93,7 @@ class BootloaderMakeTests(unittest.TestCase):
         self.assertNotIn("ble_dfu.c", output)
         self.assertNotIn("dfu_transport_radio.c", output)
         self.assertNotIn("gdfu_state.c", output)
+        self.assertNotIn("gdfu_auth", output)
         # No room for the UF2 drive in the proxy image; serial DFU keeps CDC.
         self.assertNotIn("msc_device.c", output)
         self.assertNotIn("ghostfat.c", output)
@@ -182,12 +183,14 @@ class BootloaderMakeTests(unittest.TestCase):
         self.assertIn("-DUF2_VERSION='\"gdfu-", output)
         self.assertIn("-DBLEDIS_FW_VERSION='\"gdfu-", output)
 
-    def test_companion_keeps_uf2_version_marker(self) -> None:
-        # No ghostfat in the companion image: main.c's marker must survive -gc-sections (MeshCore bootloader.ver).
-        output = self.make_dry_run("GFSK_DFU_COMPANION=1")
-
-        self.assertNotIn("ghostfat.c", output)
-        self.assertIn("--undefined=uf2_version_marker", output)
+    def test_version_marker_has_fixed_address(self) -> None:
+        # The linker ASSERT fails the build if applications cannot find the marker (MeshCore bootloader.ver).
+        root = Path(__file__).parents[1]
+        self.assertIn('section(".bootloaderVersion")', (root / "src/main.c").read_text())
+        for script in ("nrf52840.ld", "nrf52840_debug.ld"):
+            text = (root / "linker" / script).read_text()
+            self.assertIn("KEEP(*(.bootloaderVersion))", text)
+            self.assertIn("ASSERT(uf2_version_marker >= 0xFB000", text)
 
     def test_t114_zero_selects_stock_ble_transport(self) -> None:
         output = self.make_dry_run("GFSK_DFU_REPEATER=0")
@@ -218,6 +221,20 @@ class BootloaderMakeTests(unittest.TestCase):
                 header = (boards / board / "board.h").read_text()
                 for pin in SX1262_PINS:
                     self.assertRegex(header, rf"#define\s+SX1262_{pin}\s")
+
+    def test_t1000_e_builds_only_the_companion_with_lr1110_driver(self) -> None:
+        output = self.make_dry_run("GFSK_DFU_COMPANION=1", board="t1000_e")
+        self.assertIn("gdfu_radio_hal_lr1110.c", output)
+        self.assertNotIn("gdfu_radio_hal.c", output)
+        self.assertIn("-DGDFU_PROFILE_MIN=2", output)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.make_dry_run("GFSK_DFU_REPEATER=1", board="t1000_e")
+
+    def test_t1000_e_power_button_needs_a_hold_to_enter_dfu(self) -> None:
+        """Catches a normal power-on with the button starting the bootloader instead of the application."""
+        src = Path(__file__).parents[1] / "src"
+        self.assertRegex((src / "boards/t1000_e/board.h").read_text(), r"#define\s+BUTTON_DFU_HOLD_MS\s+3000\b")
+        self.assertIn("dfu_start = dfu_start || dfu_button_requested();", (src / "main.c").read_text())
 
     def test_cmake_boards_with_gfsk_option_use_exact_value(self) -> None:
         boards = Path(__file__).parents[1] / "src/boards"

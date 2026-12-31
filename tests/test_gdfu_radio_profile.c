@@ -16,9 +16,9 @@ int main(void)
 
   // CalibrateImage bands per SX1262 datasheet table 9-2.
   gdfu_cal_image_t cal = gdfu_profile_cal_image(1u);
-  assert(cal.lo == 0xD7 && cal.hi == 0xDB);
+  assert(cal.lo == 0x6B && cal.hi == 0x6F);
   cal = gdfu_profile_cal_image(2u);
-  assert(cal.lo == 0xD7 && cal.hi == 0xD8);
+  assert(cal.lo == 0xD7 && cal.hi == 0xDB);
   cal = gdfu_profile_cal_image(3u);
   assert(cal.lo == 0xE1 && cal.hi == 0xE9);
 

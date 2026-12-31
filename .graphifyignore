@@ -1,0 +1,3 @@
+# lib/ holds vendored third-party code: TinyUSB, nrfx, Nordic SDK, SoftDevice.
+# The graph covers only this project's sources.
+lib/

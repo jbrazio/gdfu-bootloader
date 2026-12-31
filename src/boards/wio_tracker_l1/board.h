@@ -60,7 +60,7 @@
 #define BLE_OTA_Y             32
 #define BANNER_TEXT_Y         54
 #if defined(GFSK_DFU) && (GFSK_DFU == 1)
-#define BANNER_TEXT           "meshcore.pt"
+#define BANNER_TEXT           "kasvoton . meshcore.pt"
 #else
 #define BANNER_TEXT           "github.com/oltaco"
 #endif
@@ -85,7 +85,7 @@
 #define UF2_INDEX_URL      "https://www.seeedstudio.com/"
 
 //--------------------------------------------------------------------+
-// Radio (SX1262) GFSK DFU configuration, pins from the MeshCore variant, not hardware-validated
+// Radio (SX1262) GFSK DFU configuration, pins from the MeshCore variant
 // Seeed Wio-SX1262 module: RXEN only (no TXEN), DIO2 RF switch, DIO3 TCXO 1.8 V
 //--------------------------------------------------------------------+
 #define SX1262_SPI_INSTANCE   2

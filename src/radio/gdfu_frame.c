@@ -117,7 +117,7 @@ bool gdfu_frame_decode(const uint8_t *buf, size_t len, gdfu_frame_t *out_frame)
   {
     return false;
   }
-  if (buf[4] != GDFU_PROTOCOL_VERSION || buf[7] != 0u)
+  if (buf[4] != GDFU_PROTOCOL_VERSION || (buf[7] & (uint8_t) ~GDFU_FLAGS_KNOWN) != 0u)
   {
     return false;
   }

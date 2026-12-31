@@ -40,7 +40,6 @@
 
 #include "nrfx.h"
 #include "nrf_clock.h"
-#include "nrfx_power.h"
 #include "nrfx_pwm.h"
 
 #include "nordic_common.h"
@@ -70,6 +69,7 @@
 #if defined(GFSK_DFU_COMPANION) && (GFSK_DFU_COMPANION == 1)
 #include "ble_proxy.h"
 #include "gdfu_proxy.h"
+#include "gdfu_radio_hal.h"
 #include "nrf_wdt.h"
 extern uint32_t board_millis(void);
 #endif
@@ -82,10 +82,6 @@ extern uint32_t board_millis(void);
 
 void usb_init(bool cdc_only);
 void usb_teardown(void);
-
-// tinyusb function that handles power event (detected, ready, removed)
-// We must call it within SD's SOC event handler, or set it as power event handler if SD is not enabled.
-extern void tusb_hal_nrf_power_event(uint32_t event);
 
 #else
 #define usb_init(x)       led_state(STATE_USB_MOUNTED) // mark nrf52832 as mounted
@@ -161,6 +157,26 @@ bool is_ota(void) {
 }
 
 static void check_dfu_mode(void);
+
+// Boards with no user button (BOARD_NO_DFU_BUTTON) never treat a pin as a DFU request.
+#ifdef BOARD_NO_DFU_BUTTON
+#define dfu_button_pressed(pin) false
+#else
+#define dfu_button_pressed(pin) button_pressed(pin)
+#endif
+
+// True when the DFU button asks for DFU mode. A board whose DFU button is also
+// its power button sets BUTTON_DFU_HOLD_MS, so a normal power-on starts the app.
+static bool dfu_button_requested(void) {
+#ifdef BUTTON_DFU_HOLD_MS
+  for (uint32_t ms = 0; ms < BUTTON_DFU_HOLD_MS; ms++) {
+    if (!dfu_button_pressed(BUTTON_DFU)) return false;
+    NRFX_DELAY_MS(1);
+  }
+#endif
+  return dfu_button_pressed(BUTTON_DFU);
+}
+
 #if !defined(GFSK_DFU_REPEATER) || (GFSK_DFU_REPEATER != 1)
 static uint32_t ble_stack_init(void);
 #endif
@@ -179,9 +195,11 @@ static void mbr_init_sd(void) {
 //--------------------------------------------------------------------+
 //
 //--------------------------------------------------------------------+
-#if defined(GFSK_DFU_COMPANION) && (GFSK_DFU_COMPANION == 1)
-// Without ghostfat's INFO_UF2.TXT, keep the marker that applications (MeshCore
-// getBootloaderVersion) scan flash for to report the bootloader version.
+#ifdef NRF52840_XXAA
+// Released applications (MeshCore, ZephCore getBootloaderVersion) find the
+// bootloader version by scanning 0xFB000-0xFE000 for this text. The linker
+// script puts it after the CF2 config, so the code size cannot move it out.
+__attribute__((used, section(".bootloaderVersion")))
 const char uf2_version_marker[] = "UF2 Bootloader " UF2_VERSION_BASE "\r\n";
 #endif
 
@@ -274,10 +292,10 @@ static void check_dfu_mode(void) {
 
   /*------------- Determine DFU mode (Serial, OTA, FRESET or normal) -------------*/
   // DFU button pressed
-  dfu_start = dfu_start || button_pressed(BUTTON_DFU);
+  dfu_start = dfu_start || dfu_button_requested();
 
   // DFU + FRESET are pressed --> OTA
-  _ota_dfu = _ota_dfu || (button_pressed(BUTTON_DFU) && button_pressed(BUTTON_FRESET));
+  _ota_dfu = _ota_dfu || (dfu_button_pressed(BUTTON_DFU) && dfu_button_pressed(BUTTON_FRESET));
 
   bool const valid_app = bootloader_app_is_valid();
   bool const just_start_app = valid_app && !dfu_start && (*dbl_reset_mem) == DFU_DBL_RESET_APP;
@@ -416,7 +434,7 @@ static uint32_t ble_stack_init(void) {
   ble_cfg_t blecfg;
 #if defined(GFSK_DFU_COMPANION) && (GFSK_DFU_COMPANION == 1)
   varclr(&blecfg);
-  blecfg.common_cfg.vs_uuid_cfg.vs_uuid_count = 9;
+  blecfg.common_cfg.vs_uuid_cfg.vs_uuid_count = 10;
   APP_ERROR_CHECK(sd_ble_cfg_set(BLE_COMMON_CFG_VS_UUID, &blecfg, ram_start));
 #endif
 
@@ -491,6 +509,22 @@ uint64_t gdfu_proxy_random_u64(void) {
   return v;
 }
 
+// REBOOT_TO_APP: wait this long before disconnecting, and reset no later than the timeout.
+#define PROXY_REBOOT_DISCONNECT_MS 100u
+#define PROXY_REBOOT_TIMEOUT_MS    1000u
+
+static void proxy_reboot_to_app(void) {
+  gdfu_radio_sleep();
+  #ifdef HAS_DISPLAY
+    board_display_teardown();
+  #endif
+  // DFU_MAGIC_SKIP boots the application even if the DFU button is still held;
+  // with no valid application the bootloader comes back up.
+  sd_power_gpregret_clr(0, 0xFFFFFFFFu);
+  sd_power_gpregret_set(0, DFU_MAGIC_SKIP);
+  sd_nvic_SystemReset();
+}
+
 static void proxy_run(void) {
   #ifdef HAS_DISPLAY
     board_display_init();
@@ -500,6 +534,8 @@ static void proxy_run(void) {
   ble_proxy_init();
 
   bool was_connected = false;
+  bool reboot_timed = false; // reboot_at holds board_millis() of the REBOOT_TO_APP request
+  uint32_t reboot_at = 0;
   for (;;) {
     // Feed the watchdog in case the application enabled it.
     if (nrf_wdt_started(NRF_WDT)) {
@@ -508,6 +544,21 @@ static void proxy_run(void) {
     app_sched_execute(); // SD events → ble_evt_dispatch
     gdfu_proxy_poll(board_millis());
     ble_proxy_poll();
+
+    if (gdfu_proxy_reboot_requested()) {
+      uint32_t const now = board_millis();
+      if (!reboot_timed) {
+        // Give the SoftDevice a moment to send the write response, then close the link.
+        reboot_timed = true;
+        reboot_at = now;
+      } else if (now - reboot_at >= PROXY_REBOOT_DISCONNECT_MS && ble_proxy_connected()) {
+        ble_proxy_disconnect();
+      }
+      if (now - reboot_at >= PROXY_REBOOT_TIMEOUT_MS ||
+          (now - reboot_at >= PROXY_REBOOT_DISCONNECT_MS && !ble_proxy_connected())) {
+        proxy_reboot_to_app();
+      }
+    }
 
     bool const connected = ble_proxy_connected();
     if (connected != was_connected) {
@@ -564,22 +615,13 @@ uint32_t proc_ble(void) {
   return err;
 }
 
-// process SOC event from SD
+// process SOC event from SD. USB power events are not passed on: USB never runs while the SD is enabled.
 uint32_t proc_soc(void) {
   uint32_t soc_evt = 0;
   uint32_t err = sd_evt_get(&soc_evt);
 
   if (NRF_SUCCESS == err) {
     pstorage_sys_event_handler(soc_evt);
-
-#ifdef NRF_USBD
-    /*------------- usb power event handler -------------*/
-    int32_t usbevt = (soc_evt == NRF_EVT_POWER_USB_DETECTED) ? NRFX_POWER_USB_EVT_DETECTED :
-                     (soc_evt == NRF_EVT_POWER_USB_POWER_READY) ? NRFX_POWER_USB_EVT_READY :
-                     (soc_evt == NRF_EVT_POWER_USB_REMOVED) ? NRFX_POWER_USB_EVT_REMOVED : -1;
-
-    if (usbevt >= 0) tusb_hal_nrf_power_event((uint32_t) usbevt);
-#endif
   }
 
   return err;

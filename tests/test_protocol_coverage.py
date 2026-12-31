@@ -1,7 +1,7 @@
 from pathlib import Path
 import unittest
 
-from protocol import MAGIC, MAX_PAYLOAD, VERSION, PacketType
+from protocol import CAP_AUTH, CAP_AUTH_SUPPORTED, MAGIC, MAX_PAYLOAD, NACK_AUTH, VERSION, PacketType
 
 ROOT = Path(__file__).parents[1]
 
@@ -34,6 +34,9 @@ class ProtocolSpecificationCoverageTests(unittest.TestCase):
         self.assertIn("#define GDFU_HEADER_SIZE 30u", frame_h)
         self.assertIn("#define GDFU_CRC_SIZE 4u", frame_h)
         self.assertIn("GDFU_PKT_SET_TX_POWER = 12", frame_h)
+        self.assertIn(f"GDFU_NACK_AUTH = {NACK_AUTH}", frame_h)
+        self.assertIn(f"#define GDFU_CAP_AUTH 0x{CAP_AUTH:02X}u", config)
+        self.assertIn(f"#define GDFU_CAP_AUTH_SUPPORTED 0x{CAP_AUTH_SUPPORTED:02X}u", config)
 
         protocol = (ROOT / "docs" / "PROTOCOL_DFU_GFSK.md").read_text()
         for text in (

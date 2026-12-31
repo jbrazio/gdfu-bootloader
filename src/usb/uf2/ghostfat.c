@@ -121,7 +121,16 @@ char infoUf2File[128*3] =
     "UF2 Bootloader " UF2_VERSION "\r\n"
     "Model: " UF2_PRODUCT_NAME "\r\n"
     "Board-ID: " UF2_BOARD_ID "\r\n"
-    "Date: " __DATE__ "\r\n";
+    "Date: " __DATE__ "\r\n"
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
+    "GDFU: (c) 2026 kasvoton, https://www.meshcore.pt\r\n"
+#endif
+    ;
+
+#if defined(GFSK_DFU) && (GFSK_DFU == 1)
+#undef UF2_INDEX_URL
+#define UF2_INDEX_URL "https://www.meshcore.pt"
+#endif
 
 const char indexFile[] =
     "<!doctype html>\n"

@@ -181,12 +181,14 @@ C_SRC += src/boards/boards.c
 ifeq ($(GFSK_DFU),1)
 C_SRC += src/radio/gdfu_frame.c \
          src/radio/gdfu_radio_profile.c \
-         src/radio/gdfu_radio_hal.c \
+         src/radio/$(or $(GDFU_RADIO_HAL),gdfu_radio_hal).c \
          src/radio/gdfu_radio_port_nrf.c \
          $(NRFX_PATH)/drivers/src/nrfx_spim.c
 endif
 ifeq ($(GFSK_DFU_REPEATER),1)
-C_SRC += src/radio/gdfu_state.c \
+C_SRC += src/radio/gdfu_auth.c \
+         src/radio/gdfu_auth_port_nrf.c \
+         src/radio/gdfu_state.c \
          src/radio/dfu_transport_radio.c
 endif
 ifeq ($(GFSK_DFU_COMPANION),1)
@@ -260,7 +262,6 @@ C_SRC += \
 # The Companion Bootloader image has no room for the UF2 drive; USB serial DFU stays.
 ifeq ($(GFSK_DFU_COMPANION),1)
 CFLAGS += -DUSB_MSC_UF2=0
-LDFLAGS += -Wl,--undefined=uf2_version_marker
 else
 C_SRC += \
 	src/usb/msc_uf2.c \
@@ -335,6 +336,7 @@ CFLAGS += \
 	-mfpu=fpv4-sp-d16 \
 	-ggdb \
 	-Os \
+	-flto \
 	-ffunction-sections \
 	-fdata-sections \
 	-fno-builtin \
@@ -379,6 +381,10 @@ endif
 # Defined Symbol (MACROS)
 CFLAGS += -D__HEAP_SIZE=0
 CFLAGS += -DCONFIG_GPIO_AS_PINRESET
+
+# Boot straight into main() without the C library startup (crt0, exit, atexit).
+# The Nordic startup file clears .bss instead. Static constructors do not run.
+CFLAGS += -D__STARTUP_CLEAR_BSS -D__START=main
 
 # Skip defining CONFIG_NFCT_PINS_AS_GPIOS if the device uses the NFCT.
 ifneq ($(USE_NFCT),yes)
@@ -429,7 +435,7 @@ LDFLAGS += \
 	-Wl,-L,linker -Wl,-T,$(LD_FILE) \
 	-Wl,--print-memory-usage \
 	-Wl,-Map=$@.map -Wl,-cref -Wl,-gc-sections \
-	-specs=nosys.specs -specs=nano.specs
+	-nostartfiles -specs=nosys.specs -specs=nano.specs
 
 LIBS += -lm -lc
 

@@ -92,10 +92,12 @@ static void pstorage_callback_handler(pstorage_handle_t * p_handle,
 
 /**@brief Prepare the complete application image region before receiving data.
  *
- * @details Every DFU transport erases the full incoming image region up front.
+ * @details USB and radio DFU erase the full incoming image region up front.
  *          A failed session can leave programmed flash behind; restarting at
  *          offset zero without erasing all pages would silently corrupt data
  *          because nRF flash cannot change a programmed zero back to one.
+ *          BLE DFU erases the first page here, and pstorage erases each other
+ *          page before the first write to it, again in every session.
  */
 static void dfu_prepare_func_app_erase(uint32_t image_size)
 {
@@ -112,6 +114,19 @@ static void dfu_prepare_func_app_erase(uint32_t image_size)
     // reason). NRF5200_DFU_ENABLE_OPTION_DATA kills the old lazy-erase path.
     dfu_image_page_count = NRFX_CEIL_DIV(m_image_size, CODE_PAGE_SIZE);
     if (dfu_image_page_count < 1) dfu_image_page_count = 1;
+
+    if ( is_ota() )
+    {
+        // The SoftDevice is enabled: it must schedule the flash operations itself.
+        // A direct NVMC erase stalls the CPU and trips a SoftDevice assert.
+        static uint8_t dfu_page_erased_static[256];
+        dfu_page_erased = dfu_page_erased_static;
+        memset(dfu_page_erased, 0, sizeof(dfu_page_erased_static));
+
+        uint32_t const err_code = pstorage_clear(&m_storage_handle_app, CODE_PAGE_SIZE);
+        APP_ERROR_CHECK(err_code);
+        return;
+    }
 
     dfu_page_erased = NULL;
 
@@ -151,12 +166,13 @@ static void dfu_cleared_func_none(void)
  *
  * @details A bootloader-only update over USB DFU is received into the free pages after a valid
  *          application, so the application survives the update. Everything else is received at
- *          bank 0, erasing the application. Radio DFU keeps the erase, because the GDFU app counts the
- *          bootloader beaconing again after the update as success.
+ *          bank 0, erasing the application. The radio transport rejects bootloader-only START, so
+ *          only USB reaches the staged path; radio bootloader updates ship with the SoftDevice.
  *
  * ponytail: assumes the flash between the application's end and DFU_BL_STAGE_END holds no data.
- *           True for MeshCore (InternalFS in the reserved area, EXTRAFS from 0xD4000); lower
- *           DFU_BL_STAGE_END for an application that stores data further down.
+ *           Checked 2026-12-17: ZephCore NVS starts at 0xD0000, MeshCore EXTRAFS at 0xD4000,
+ *           Adafruit and Meshtastic InternalFS at 0xED000. Lower DFU_BL_STAGE_END for an
+ *           application that stores data further down.
  */
 static uint32_t dfu_receive_addr(void)
 {

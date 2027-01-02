@@ -119,6 +119,12 @@ int main(void)
   assert(gdfu_radio_profile() == 3u);
   // TCXO on DIO3 and RF switch on DIO2 are mandatory on every init.
   assert(count_cmd(SX_SET_DIO3_AS_TCXO) == 1 && count_cmd(SX_SET_DIO2_AS_RF_SWITCH) == 1);
+  const uint8_t *tcxo = find_cmd(SX_SET_DIO3_AS_TCXO);
+#ifdef SX1262_TCXO_VOLTAGE
+  assert(tcxo != NULL && tcxo[1] == SX1262_TCXO_VOLTAGE);
+#else
+  assert(tcxo != NULL && tcxo[1] == 0x02); // 1.8 V
+#endif
   // After TX the chip falls back to STDBY_XOSC, so the TCXO keeps running.
   const uint8_t *fb = find_cmd(SX_SET_FALLBACK);
   assert(fb != NULL && fb[1] == 0x30);

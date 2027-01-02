@@ -60,6 +60,13 @@ class BootloaderStateTests(unittest.TestCase):
         sources = [root / "tests" / "test_gdfu_radio_hal.c", radio / "gdfu_radio_hal.c", radio / "gdfu_radio_profile.c"]
         self._run_c(sources, "-DSX1262_PA_TX_GAIN_DB=13")
 
+    def test_radio_hal_uses_board_tcxo_voltage(self) -> None:
+        """Catches a board with a 3.3 V TCXO powered at the 1.8 V default, whose radio would not start."""
+        root = Path(__file__).parents[1]
+        radio = root / "src" / "radio"
+        sources = [root / "tests" / "test_gdfu_radio_hal.c", radio / "gdfu_radio_hal.c", radio / "gdfu_radio_profile.c"]
+        self._run_c(sources, "-DSX1262_TCXO_VOLTAGE=0x07")
+
     def test_repeater_build_rejects_unsupported_band(self) -> None:
         """Catches a repeater image for a band the board cannot use, whose radio would never start."""
         config = Path(__file__).parents[1] / "src" / "radio" / "gdfu_config.h"

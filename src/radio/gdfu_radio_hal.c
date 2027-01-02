@@ -36,6 +36,12 @@
 #define SX1262_IRQ_CRC_ERR              0x0040
 #define SX1262_IRQ_TIMEOUT              0x0200
 
+// SetDIO3AsTcxoCtrl voltage code. A board whose TCXO does not run from 1.8 V
+// defines its own in board.mk.
+#ifndef SX1262_TCXO_VOLTAGE
+#define SX1262_TCXO_VOLTAGE 0x02 // 1.8 V
+#endif
+
 static uint8_t s_profile = GDFU_PROFILE;
 static uint8_t s_tx_power = GDFU_DEFAULT_TX_POWER_DBM;
 static uint8_t s_rx_buf[258];
@@ -104,7 +110,7 @@ int gdfu_radio_configure(uint8_t profile, uint8_t tx_power_dbm)
   s_listening = false;
   if (gdfu_port_cmd_write(s_standby_rc, sizeof(s_standby_rc)) != 0) return -1;
 
-  uint8_t tcxo[5] = { SX1262_SET_DIO3_AS_TCXO, 0x02, 0x00, 0x01, 0x40 }; // 1.8 V, 5 ms
+  uint8_t tcxo[5] = { SX1262_SET_DIO3_AS_TCXO, SX1262_TCXO_VOLTAGE, 0x00, 0x01, 0x40 }; // 5 ms
   if (gdfu_port_cmd_write(tcxo, sizeof(tcxo)) != 0) return -1;
   uint8_t rfsw[2] = { SX1262_SET_DIO2_AS_RF_SWITCH, 0x01 };
   if (gdfu_port_cmd_write(rfsw, sizeof(rfsw)) != 0) return -1;

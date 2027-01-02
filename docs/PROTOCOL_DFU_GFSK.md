@@ -108,6 +108,7 @@ The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/bo
 | 8 | `wio_tracker_l1` |
 | 9 | `heltec_v3` |
 | 10 | `heltec_t096` |
+| 11 | `thinknode_m6` |
 
 ## Sessions, sequence, and offset rules
 

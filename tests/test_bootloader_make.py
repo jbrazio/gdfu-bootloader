@@ -11,6 +11,7 @@ GFSK_BOARDS = (
     "sensecap_solar_p1",
     "xiao_nrf52840_ble",
     "xiao_nrf52840_ble_sense",
+    "thinknode_m6",
 )
 SX1262_PINS = ("SPI_INSTANCE", "CS_PIN", "RESET_PIN", "BUSY_PIN", "DIO1_PIN", "SCK_PIN", "MOSI_PIN", "MISO_PIN")
 

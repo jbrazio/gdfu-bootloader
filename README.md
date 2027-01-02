@@ -90,9 +90,10 @@ It is a fork of [OTAFIX](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTA
 ## Supported hardware
 
 - Hardware-tested with GFSK: `heltec_t114`, `heltec_t096`, `promicro_nrf52840`, `wiscore_rak4631_board`, `wiscore_rak3401`, `sensecap_solar_p1`, `xiao_nrf52840_ble`, `xiao_nrf52840_ble_sense`, `wio_tracker_l1`, `t1000_e`.
+- Builds with GFSK, not yet tested on hardware: `thinknode_m6`.
 - Other boards build stock BLE/USB DFU with `GFSK_DFU_REPEATER=0`; see [board definitions](src/boards/).
 
-GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. Optional `SX1262_RXEN_PIN`, `SX1262_POWER_EN_PIN`, `SX1262_PA_SUPPLY_EN_PIN`, `SX1262_PA_CSD_PIN` and `SX1262_PA_CTX_PIN` support board-specific radio front ends. `SX1262_PA_TX_GAIN_DB` states an external PA's gain; the HAL subtracts it from the requested TX power, so the power you request is the power at the antenna. The Seeed SenseCAP T1000-E has an LR1110 instead. It runs only the [Companion Bootloader](#companion-bootloader), on 868 and 915 MHz. The Heltec Mesh Node T096 front end is built for 863–928 MHz, so it builds repeater images for 868 and 915 MHz only, no 433 MHz. A successful build does not confirm that the board has a radio or that DFU works on the hardware.
+GFSK requires an SX1262 connected using the board's `SX1262_*` pin definitions. Optional `SX1262_RXEN_PIN`, `SX1262_POWER_EN_PIN`, `SX1262_PA_SUPPLY_EN_PIN`, `SX1262_PA_CSD_PIN` and `SX1262_PA_CTX_PIN` support board-specific radio front ends. `SX1262_PA_TX_GAIN_DB` states an external PA's gain; the HAL subtracts it from the requested TX power, so the power you request is the power at the antenna. The Seeed SenseCAP T1000-E has an LR1110 instead. It runs only the [Companion Bootloader](#companion-bootloader), on 868 and 915 MHz. The Heltec Mesh Node T096 front end is built for 863–928 MHz, so it builds repeater images for 868 and 915 MHz only, no 433 MHz. The Elecrow ThinkNode M6 is sold for 868 and 915 MHz, so it has no 433 MHz image either. `SX1262_TCXO_VOLTAGE` in `board.mk` sets the TCXO voltage code for boards that do not use 1.8 V. A successful build does not confirm that the board has a radio or that DFU works on the hardware.
 
 ### Radio profiles
 

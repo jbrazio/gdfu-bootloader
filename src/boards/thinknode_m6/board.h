@@ -58,4 +58,19 @@
 #define UF2_BOARD_ID      "nRF52840-ThinkNodeM6-v1"
 #define UF2_INDEX_URL     "https://www.elecrow.com"
 
+//--------------------------------------------------------------------+
+// Radio (SX1262) GFSK DFU configuration
+// DIO2 RF switch, DIO3 TCXO 3.3 V (SX1262_TCXO_VOLTAGE in board.mk).
+// P0.27 enables the board's peripheral supply (PIN_PWR_EN in MeshCore).
+//--------------------------------------------------------------------+
+#define SX1262_SPI_INSTANCE   2
+#define SX1262_CS_PIN         _PINNUM(1, 12)
+#define SX1262_RESET_PIN      _PINNUM(1, 10)
+#define SX1262_BUSY_PIN       _PINNUM(1, 11)
+#define SX1262_DIO1_PIN       _PINNUM(1, 6)
+#define SX1262_SCK_PIN        _PINNUM(1, 13)
+#define SX1262_MOSI_PIN       _PINNUM(1, 14)
+#define SX1262_MISO_PIN       _PINNUM(1, 15)
+#define SX1262_POWER_EN_PIN   _PINNUM(0, 27)
+
 #endif // _THINKNODE_M6_H

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release versions use `YYYY.M.K` (candidates `YYYY.M.K-rcN`) and are maintained manually in `VERSION`.
 
+## [Unreleased]
+
+### Added
+
+- Elecrow ThinkNode M6 (`thinknode_m6`) now builds the GFSK repeater bootloader, image `thinknode_m6_repeater-<version>_<band>` for the 868 and 915 MHz bands, board ID 11. Build-tested only, not yet run on hardware.
+
 ## [2026.12.4] - 2026-12-31
 
 ### Added

@@ -379,6 +379,30 @@ static void test_abort_and_fresh_session_reset_fast_state(void)
 
 // Issue #77: the idle timeout is time without a frame of this session, not a
 // count of receive windows.
+// A START refused before the erase leaves the application intact, so the target
+// still returns to it after 10 idle minutes. An accepted one never does.
+static void test_only_an_accepted_start_stops_the_idle_return(void)
+{
+  for (int kind = 0; kind < 4; ++kind)
+  {
+    reset();
+    s_app_valid = true;
+    s_reset_expected = kind != 3;
+    s_power.GPREGRET = 0;
+    push_start(0);
+    if (kind == 0) s_script[0].payload[0] = DFU_UPDATE_BL;                              // _nosd package
+    if (kind == 1) s_script[0].payload[15] = 0xFF;                                      // image too large
+    if (kind == 2) s_script[0].profile = (gdfu_profile_id_t)(GDFU_PROFILE + 1); // another band
+    if (kind == 3) push(GDFU_PKT_ABORT, SID, 1, 0, 0, NULL, 0);                         // accepted, then aborted
+    for (int i = 0; i < 125; ++i) push_empty();
+    run();
+    if (kind == 3) expect_ack(0, 0, 0, false);
+    else expect_nack(0, 0, kind == 2 ? GDFU_NACK_PROFILE : GDFU_NACK_IMAGE_META);
+    assert(s_starts == (kind == 3));
+    assert(s_reset == (kind != 3) && s_power.GPREGRET == (kind != 3 ? DFU_MAGIC_SKIP : 0));
+  }
+}
+
 static void push_foreign(void) { push(GDFU_PKT_DATA, SID, 0, 0, 0, NULL, 0)->target_id = TARGET + 1u; }
 static void test_foreign_traffic_does_not_end_a_session_early(void)
 {
@@ -998,6 +1022,7 @@ int main(void)
   test_fast_lost_frame_recovers_from_confirmed_offset();
   test_fast_mid_burst_flash_failure_keeps_its_error();
   test_abort_and_fresh_session_reset_fast_state();
+  test_only_an_accepted_start_stops_the_idle_return();
   test_foreign_traffic_does_not_end_a_session_early();
   test_session_ends_after_the_timeout_with_foreign_traffic();
   test_feeds_running_watchdog();

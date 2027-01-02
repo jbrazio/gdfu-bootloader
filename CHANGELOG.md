@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release versions use `YYYY.M.K` (candidates `YYYY.M.K-rcN`) and are maintained manually in `VERSION`.
 
+## [Unreleased]
+
+### Fixed
+
+- A repeater that refuses an update before it erases anything now returns to its firmware after 10 idle minutes. Before, a wrong file such as `_nosd.zip`, or a wrong radio band, kept it in update mode and off the mesh until a reset or a valid update.
+
 ## [2026.12.4] - 2026-12-31
 
 ### Added

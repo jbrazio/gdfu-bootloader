@@ -370,8 +370,8 @@ uint32_t dfu_transport_radio_update_start(void)
   uint8_t rx_raw[GDFU_MAX_FRAME_SIZE];
   uint32_t last_session_ms = 0; // last frame of the open session; set on START
 
-  // START is the point of no return: it erases the app slot. Before it, the
-  // slot is untouched, so an idle target can safely go back to the app.
+  // An accepted START is the point of no return: it erases the app slot. Before
+  // it, also after a refused START, an idle target can safely go back to the app.
   uint32_t const entered_ms = board_millis();
   m_last_beacon_ms = entered_ms - GDFU_BEACON_INTERVAL_MS; // beacon at once
   bool upload_attempted = false;
@@ -459,7 +459,6 @@ uint32_t dfu_transport_radio_update_start(void)
         send_nack(&frame, GDFU_NACK_AUTH);
         continue;
       }
-      upload_attempted = true;
       // Retried START for the session we already opened (our ACK was lost):
       // re-ACK instead of reporting BUSY and killing a transfer that started.
       if (m_session.state == GDFU_STATE_RECEIVING && m_session.session_id != 0u &&
@@ -503,6 +502,7 @@ uint32_t dfu_transport_radio_update_start(void)
         recover_session();
         continue;
       }
+      upload_attempted = true;
       m_fast = false;
       m_image_received = 0u;
       send_ack(&frame, 0u);
